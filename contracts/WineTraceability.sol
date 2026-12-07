@@ -1,6 +1,351 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
+import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+
 /// @title WineTraceability
-/// @notice Placeholder contract for Phase 0 initialization (T0.1).
-contract WineTraceability {}
+/// @author Wine Traceability Team
+/// @notice Supply chain traceability and anti-counterfeiting contract for fine wine batches and bottles.
+contract WineTraceability is AccessControl {
+    // ===== ERRORS =====
+    error BatchNotFound(uint256 batchId);
+    error BottleNotFound(uint256 bottleId);
+    error NotBatchProducer();
+    error NotBatchCustodian();
+    error NotPendingCustodian();
+    error InvalidInput(string field);
+    error InvalidStage();
+    error BatchRecalledError();
+    error BatchInTransit();
+    error NotInTransit();
+    error InvalidRecipient();
+    error TooManyBottles();
+    error BottleCapExceeded();
+    error BottleNotActive();
+    error CertificationNotFound();
+    error CertificationAlreadyRevoked();
+    error NotAuthorizedToRevoke();
+
+    // ===== ENUMS & STRUCTS =====
+    enum Stage {
+        Harvested,
+        Fermenting,
+        Aging,
+        Bottled
+    }
+
+    enum BottleStatus {
+        Active,
+        Sold
+    }
+
+    enum VerifyResult {
+        NotFound,
+        CodeMismatch,
+        BatchRecalled,
+        Authentic
+    }
+
+    struct BatchInput {
+        string name;
+        string grapeVariety;
+        string appellation;
+        uint16 vintage; // hợp lệ: 1900..2100
+        uint16 abvDeciPercent; // 135 = 13.5%; hợp lệ: 1..250
+        uint16 volumeMl; // > 0
+        uint32 totalBottles; // > 0
+        string metadataURI;
+        bytes32 metadataHash;
+    }
+
+    struct Batch {
+        uint256 id;
+        address producer; // người tạo lô
+        address custodian; // bên đang giữ hàng (ban đầu = producer)
+        address pendingCustodian; // != address(0) khi đang vận chuyển
+        Stage stage;
+        bool recalled;
+        uint16 vintage;
+        uint16 abvDeciPercent;
+        uint16 volumeMl;
+        uint32 totalBottles;
+        uint32 registeredBottles;
+        uint64 createdAt;
+        string name;
+        string grapeVariety;
+        string appellation;
+        string metadataURI;
+        bytes32 metadataHash;
+    }
+
+    struct Certification {
+        address certifier;
+        string name; // ví dụ "Organic", "Appellation Verified"
+        bytes32 docHash; // hash tài liệu chứng nhận
+        uint64 issuedAt;
+        uint64 expiresAt; // 0 = không hết hạn
+        bool revoked;
+    }
+
+    struct Bottle {
+        uint256 batchId;
+        bytes32 codeHash; // keccak256(abi.encodePacked(secret)); secret không lưu on-chain
+        BottleStatus status;
+        uint64 soldAt;
+        address soldBy;
+    }
+
+    // ===== EVENTS =====
+    event BatchRegistered(
+        uint256 indexed batchId,
+        address indexed producer,
+        string name,
+        uint16 vintage,
+        bytes32 metadataHash,
+        string metadataURI
+    );
+    event StageAdvanced(uint256 indexed batchId, Stage newStage, address indexed by, uint64 at);
+    event BottlesRegistered(
+        uint256 indexed batchId,
+        uint256 firstBottleId,
+        uint256 count,
+        address indexed by
+    );
+    event CertificationIssued(
+        uint256 indexed batchId,
+        uint256 index,
+        address indexed certifier,
+        string name,
+        bytes32 docHash,
+        uint64 expiresAt
+    );
+    event CertificationRevoked(
+        uint256 indexed batchId,
+        uint256 index,
+        address indexed by,
+        string reason
+    );
+    event ShipmentStarted(
+        uint256 indexed batchId,
+        address indexed from,
+        address indexed to,
+        string location,
+        string note,
+        uint64 at
+    );
+    event ShipmentCancelled(uint256 indexed batchId, address indexed by, uint64 at);
+    event ShipmentReceived(
+        uint256 indexed batchId,
+        address indexed from,
+        address indexed to,
+        string location,
+        uint64 at
+    );
+    event ConditionRecorded(
+        uint256 indexed batchId,
+        address indexed by,
+        int16 temperatureDeciC,
+        uint16 humidityPercent,
+        string location,
+        string note,
+        uint64 at
+    );
+    event BottleSold(
+        uint256 indexed batchId,
+        uint256 indexed bottleId,
+        address indexed retailer,
+        uint64 at
+    );
+    event BatchRecalled(uint256 indexed batchId, address indexed by, string reason, uint64 at);
+
+    // ===== CONSTANTS =====
+    bytes32 public constant PRODUCER_ROLE = keccak256("PRODUCER_ROLE");
+    bytes32 public constant CERTIFIER_ROLE = keccak256("CERTIFIER_ROLE");
+    bytes32 public constant DISTRIBUTOR_ROLE = keccak256("DISTRIBUTOR_ROLE");
+    bytes32 public constant RETAILER_ROLE = keccak256("RETAILER_ROLE");
+
+    uint256 public constant MAX_STRING_BYTES = 128;
+    uint256 public constant MAX_BOTTLES_PER_CALL = 100;
+
+    // ===== STATE =====
+    uint256 internal _batchCount;
+    uint256 internal _bottleCount;
+
+    mapping(uint256 => Batch) internal _batches;
+    mapping(uint256 => Certification[]) internal _certifications;
+    mapping(uint256 => Bottle) internal _bottles;
+
+    // ===== MODIFIERS =====
+    modifier onlyExistingBatch(uint256 batchId) {
+        if (_batches[batchId].id == 0) revert BatchNotFound(batchId);
+        _;
+    }
+
+    modifier onlyExistingBottle(uint256 bottleId) {
+        if (_bottles[bottleId].batchId == 0) revert BottleNotFound(bottleId);
+        _;
+    }
+
+    modifier notRecalled(uint256 batchId) {
+        if (_batches[batchId].recalled) revert BatchRecalledError();
+        _;
+    }
+
+    modifier notInTransit(uint256 batchId) {
+        if (_batches[batchId].pendingCustodian != address(0)) revert BatchInTransit();
+        _;
+    }
+
+    modifier inTransit(uint256 batchId) {
+        if (_batches[batchId].pendingCustodian == address(0)) revert NotInTransit();
+        _;
+    }
+
+    modifier onlyBatchProducer(uint256 batchId) {
+        if (msg.sender != _batches[batchId].producer) revert NotBatchProducer();
+        _;
+    }
+
+    modifier onlyBatchCustodian(uint256 batchId) {
+        if (msg.sender != _batches[batchId].custodian) revert NotBatchCustodian();
+        _;
+    }
+
+    modifier onlyPendingCustodian(uint256 batchId) {
+        if (msg.sender != _batches[batchId].pendingCustodian) revert NotPendingCustodian();
+        _;
+    }
+
+    // ===== CONSTRUCTOR =====
+    /// @notice Initializes the contract and grants DEFAULT_ADMIN_ROLE to the admin address.
+    /// @param admin Address that receives DEFAULT_ADMIN_ROLE.
+    constructor(address admin) {
+        if (admin == address(0)) revert InvalidInput("admin");
+        _grantRole(DEFAULT_ADMIN_ROLE, admin);
+    }
+
+    // ===== MODULE: ACCESS & CERTIFICATION & RECALL (B) =====
+
+    /// @notice Issues a certification for an existing, non-recalled wine batch (FR-05).
+    /// @param batchId ID of the batch to certify.
+    /// @param name Name of the certification (e.g. "Organic", "Appellation Verified").
+    /// @param docHash Keccak-256 hash of the off-chain certification document.
+    /// @param expiresAt Unix timestamp when the certification expires (0 means no expiration).
+    function issueCertification(
+        uint256 batchId,
+        string calldata name,
+        bytes32 docHash,
+        uint64 expiresAt
+    ) external onlyRole(CERTIFIER_ROLE) onlyExistingBatch(batchId) notRecalled(batchId) {
+        _validateRequiredString(name, "name");
+        if (docHash == bytes32(0)) revert InvalidInput("docHash");
+        if (expiresAt != 0 && expiresAt <= block.timestamp) revert InvalidInput("expiresAt");
+
+        uint256 index = _certifications[batchId].length;
+        _certifications[batchId].push(
+            Certification({
+                certifier: msg.sender,
+                name: name,
+                docHash: docHash,
+                issuedAt: uint64(block.timestamp),
+                expiresAt: expiresAt,
+                revoked: false
+            })
+        );
+
+        emit CertificationIssued(batchId, index, msg.sender, name, docHash, expiresAt);
+    }
+
+    /// @notice Revokes an existing certification for a batch (FR-05). Allowed even if batch is recalled.
+    /// @param batchId ID of the batch.
+    /// @param index Index of the certification in the batch's certification array.
+    /// @param reason Reason for revocation.
+    function revokeCertification(
+        uint256 batchId,
+        uint256 index,
+        string calldata reason
+    ) external onlyExistingBatch(batchId) {
+        if (index >= _certifications[batchId].length) revert CertificationNotFound();
+
+        Certification storage cert = _certifications[batchId][index];
+        // Chỉ certifier đã cấp hoặc admin mới được thu hồi chứng nhận
+        if (msg.sender != cert.certifier && !hasRole(DEFAULT_ADMIN_ROLE, msg.sender)) {
+            revert NotAuthorizedToRevoke();
+        }
+        if (cert.revoked) revert CertificationAlreadyRevoked();
+        _validateRequiredString(reason, "reason");
+
+        cert.revoked = true;
+
+        emit CertificationRevoked(batchId, index, msg.sender, reason);
+    }
+
+    /// @notice Recalls a batch and blocks further state transitions (FR-09).
+    /// @param batchId ID of the batch to recall.
+    /// @param reason Reason for recalling the batch.
+    function recallBatch(
+        uint256 batchId,
+        string calldata reason
+    ) external onlyExistingBatch(batchId) notRecalled(batchId) {
+        // Chỉ producer tạo lô hoặc admin mới có quyền thu hồi lô
+        if (msg.sender != _batches[batchId].producer && !hasRole(DEFAULT_ADMIN_ROLE, msg.sender)) {
+            revert NotBatchProducer();
+        }
+        _validateRequiredString(reason, "reason");
+
+        _batches[batchId].recalled = true;
+
+        emit BatchRecalled(batchId, msg.sender, reason, uint64(block.timestamp));
+    }
+
+    /// @notice Returns all certifications issued for a batch.
+    /// @param batchId ID of the batch.
+    /// @return Array of Certification structs for the batch.
+    function getCertifications(
+        uint256 batchId
+    ) external view onlyExistingBatch(batchId) returns (Certification[] memory) {
+        return _certifications[batchId];
+    }
+
+    /// @notice Checks whether a specific certification is currently valid (not revoked and not expired).
+    /// @param batchId ID of the batch.
+    /// @param index Index of the certification.
+    /// @return True if the certification is active and unexpired, false otherwise.
+    function isCertificationValid(
+        uint256 batchId,
+        uint256 index
+    ) external view onlyExistingBatch(batchId) returns (bool) {
+        if (index >= _certifications[batchId].length) revert CertificationNotFound();
+
+        Certification storage cert = _certifications[batchId][index];
+        return !cert.revoked && (cert.expiresAt == 0 || cert.expiresAt > block.timestamp);
+    }
+
+    /// @notice Returns the total number of registered batches.
+    /// @return Total batch count.
+    function batchCount() external view returns (uint256) {
+        return _batchCount;
+    }
+
+    /// @notice Returns the total number of registered bottles.
+    /// @return Total bottle count.
+    function bottleCount() external view returns (uint256) {
+        return _bottleCount;
+    }
+
+    // ===== MODULE: PRODUCTION (A) =====
+
+    // ===== MODULE: LOGISTICS & SALE (C) =====
+
+    // ===== INTERNAL HELPERS =====
+    /// @dev Kiểm tra chuỗi bắt buộc không rỗng và không vượt quá MAX_STRING_BYTES.
+    function _validateRequiredString(string calldata value, string memory field) internal pure {
+        uint256 len = bytes(value).length;
+        if (len == 0 || len > MAX_STRING_BYTES) revert InvalidInput(field);
+    }
+
+    /// @dev Kiểm tra chuỗi tùy chọn không vượt quá MAX_STRING_BYTES.
+    function _validateOptionalString(string calldata value, string memory field) internal pure {
+        if (bytes(value).length > MAX_STRING_BYTES) revert InvalidInput(field);
+    }
+}
