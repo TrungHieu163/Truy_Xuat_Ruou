@@ -31,16 +31,16 @@ Quy ước ID: `T<pha>.<số>`; việc tách cho nhiều người có hậu tố
 ### Pha 1 — Contract lõi
 > `B` làm **T1.1 trước tiên** và merge vào `main`; `A` và `C` tạo nhánh từ đó để thêm hàm vào vùng module của mình (xem mục 3.3).
 
-- [ ] **T1.1** `B·2` Khai báo kiểu dữ liệu, event, error, hằng số, modifier dùng chung theo spec; chia sẵn các vùng `MODULE` trong file. *AC:* biên dịch sạch.
-- [ ] **T1.2a** `B·1` AccessControl + cấp/thu hồi role (FR-01).
+- [x] **T1.1** `B·2` Khai báo kiểu dữ liệu, event, error, hằng số, modifier dùng chung theo spec; chia sẵn các vùng `MODULE` trong file. *AC:* biên dịch sạch.
+- [x] **T1.2a** `B·1` AccessControl + cấp/thu hồi role (FR-01).
 - [ ] **T1.2b** `A·2` `registerBatch`, `advanceStage` (FR-02, FR-03).
 - [ ] **T1.3** `A·2` `registerBottles` (FR-04).
-- [ ] **T1.4** `B·2` Chứng nhận: `issueCertification`, `revokeCertification` (FR-05).
+- [x] **T1.4** `B·2` Chứng nhận: `issueCertification`, `revokeCertification` (FR-05).
 - [ ] **T1.5** `C·3` Giao nhận: `shipBatch`, `cancelShipment`, `receiveBatch` (FR-06).
 - [ ] **T1.6a** `C·2` `recordCondition`, `markBottleSold` (FR-07, FR-08).
-- [ ] **T1.6b** `B·1` `recallBatch` (FR-09).
+- [x] **T1.6b** `B·1` `recallBatch` (FR-09).
 - [ ] **T1.7a** `A·2` `getBatch`, `getBottle`, `getBottleReport`, `verifyBottle` (FR-10, FR-11).
-- [ ] **T1.7b** `B·1` `getCertifications`, `isCertificationValid`, `batchCount`, `bottleCount`.
+- [x] **T1.7b** `B·1` `getCertifications`, `isCertificationValid`, `batchCount`, `bottleCount`.
 - [ ] **T1.8a** `A·1` Rà soát phần contract của `C` với `05_SECURITY_CHECKLIST.md`.
 - [ ] **T1.8b** `B·1` Rà soát phần contract của `A` với `05_SECURITY_CHECKLIST.md`.
 - [ ] **T1.8c** `C·1` Rà soát phần contract của `B` với `05_SECURITY_CHECKLIST.md`.
@@ -157,6 +157,8 @@ Chia theo **lát dọc**: mỗi người phụ trách một nhóm chức năng t
 
 | Ngày | Ai | Việc | Kết quả kiểm tra | Tồn đọng |
 |------|----|------|------------------|----------|
+| 2026-12-07 | B / AI | T1.2a, T1.4, T1.6b, T1.7b | `npx hardhat compile` (solc 0.8.28), `npx hardhat test` (6 passing), `npm run lint` (0 errors), `npm run format:check`, `npm run typecheck` đều qua | T1.8b chờ A hoàn thành code contract (T1.2b, T1.3, T1.7a); test đầy đủ cho FR-05 & FR-09 (có lô thật) sẽ làm ở T2.2 sau khi có `registerBatch` |
+| 2026-12-07 | B / AI | T1.1 | `npx hardhat compile` (solc 0.8.28), `npx hardhat test` (2 passing), `npm run lint` (0 errors), `npm run format:check`, `npm run typecheck` đều qua | Các hàm ghi/đọc của A, B, C ở Pha 1 |
 | 2026-12-07 | B / AI | T0.2, T0.3, T0.5 (cập nhật OpenZeppelin) | `npm run lint` (0 errors, 2 warnings ở contract rỗng), `npm run format:check`, `npm run typecheck`, `npx hardhat compile`, `npx hardhat test` (1 passing) đều qua; `git status` sạch | T0.4 (cả nhóm xác nhận tech stack) & T0.5 (A và C chạy `npm ci` + compile + test + cấu hình MetaMask trên máy họ) |
 | 2026-12-06 | B / AI | T0.1, T0.5 (phần B) | `npx hardhat compile` (solc 0.8.28), `npx hardhat test` (1 passing), `npx tsc --noEmit` đều qua | T0.5 còn chờ C cài & ghim OpenZeppelin (T0.2), và cả A & C chạy `npm ci` + compile + test + cấu hình MetaMask trên máy của họ |
 
