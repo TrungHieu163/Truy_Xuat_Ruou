@@ -23,8 +23,8 @@ Quy ước ID: `T<pha>.<số>`; việc tách cho nhiều người có hậu tố
 
 ### Pha 0 — Khởi tạo
 - [x] **T0.1** `B·1` Khởi tạo dự án Hardhat + TypeScript; ghi phiên bản vào `02_ARCHITECTURE_AND_STACK.md`. *AC:* compile và lệnh test chạy được.
-- [ ] **T0.2** `C·1` Cài OpenZeppelin; cấu hình solhint, prettier. *AC:* lint chạy được.
-- [ ] **T0.3** `A·1` Tạo `.gitignore`, `.env.example`, `README.md` khung. *AC:* không file nhạy cảm nào bị theo dõi.
+- [x] **T0.2** `C·1` Cài OpenZeppelin; cấu hình solhint, prettier. *AC:* lint chạy được.
+- [x] **T0.3** `A·1` Tạo `.gitignore`, `.env.example`, `README.md` khung. *AC:* không file nhạy cảm nào bị theo dõi.
 - [ ] **T0.5** `B·1` Chốt môi trường chung: `.nvmrc` + `engines` trong `package.json`, commit `package-lock.json`, ghim phiên bản Hardhat/compiler/OpenZeppelin (xem `02` mục 8). *AC:* cả ba thành viên chạy `npm ci` + compile + test trên máy mình và cho kết quả giống nhau; mỗi người đã cài đủ công cụ ở `02` mục 8.2 và cấu hình MetaMask theo mục 8.3.
 - [ ] **T0.4** *(cả nhóm, không tính điểm)* Xác nhận tech stack đã chốt (`AGENTS.md` mục 3, `02` mục 3). *AC:* cả nhóm đồng ý.
 
@@ -157,6 +157,7 @@ Chia theo **lát dọc**: mỗi người phụ trách một nhóm chức năng t
 
 | Ngày | Ai | Việc | Kết quả kiểm tra | Tồn đọng |
 |------|----|------|------------------|----------|
+| 2026-12-07 | B / AI | T0.2, T0.3, T0.5 (cập nhật OpenZeppelin) | `npm run lint` (0 errors, 2 warnings ở contract rỗng), `npm run format:check`, `npm run typecheck`, `npx hardhat compile`, `npx hardhat test` (1 passing) đều qua; `git status` sạch | T0.4 (cả nhóm xác nhận tech stack) & T0.5 (A và C chạy `npm ci` + compile + test + cấu hình MetaMask trên máy họ) |
 | 2026-12-06 | B / AI | T0.1, T0.5 (phần B) | `npx hardhat compile` (solc 0.8.28), `npx hardhat test` (1 passing), `npx tsc --noEmit` đều qua | T0.5 còn chờ C cài & ghim OpenZeppelin (T0.2), và cả A & C chạy `npm ci` + compile + test + cấu hình MetaMask trên máy của họ |
 
 ## 5. Quyết định đã chốt
