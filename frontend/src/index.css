@@ -1,0 +1,11 @@
+@import "tailwindcss";
+
+@theme {
+  --color-wine-950: #3a0f18;
+  --color-wine-900: #5c1f2b;
+  --color-wine-800: #722f37;
+  --color-wine-700: #8c3b46;
+  --color-wine-100: #f6e6e8;
+  --color-cream: #faf7f2;
+  --color-cream-dark: #f0e9dd;
+}
