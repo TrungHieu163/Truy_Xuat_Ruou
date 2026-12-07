@@ -56,7 +56,7 @@ Quy ước ID: `T<pha>.<số>`; việc tách cho nhiều người có hậu tố
 ### Pha 3 — Triển khai & dữ liệu demo
 > `B` hoàn thành **T3.1 sớm** (ngay khi contract compile được) để frontend có `deployment.json`.
 
-- [ ] **T3.1** `B·2` `deploy.ts`: deploy, cấp role cho 4 tài khoản demo, ghi `deployment.json` (địa chỉ, ABI, `chainId`, `deploymentBlock`) vào `frontend/public/`.
+- [x] **T3.1** `B·2` `deploy.ts`: deploy, cấp role cho 4 tài khoản demo, ghi `deployment.json` (địa chỉ, ABI, `chainId`, `deploymentBlock`) vào `frontend/public/`.
 - [ ] **T3.2** `A·2` `generate-bottle-codes.ts`: sinh mã ngẫu nhiên ≥ 128 bit, xuất CSV vào `private/`, xuất mảng hash.
 - [ ] **T3.3** `A·1` JSON metadata mẫu trong `frontend/public/metadata/` + script tính `keccak256` của file.
 - [ ] **T3.4** `C·2` `seed-demo.ts` theo `06_TESTING_GUIDE.md` mục 7.
@@ -157,6 +157,7 @@ Chia theo **lát dọc**: mỗi người phụ trách một nhóm chức năng t
 
 | Ngày | Ai | Việc | Kết quả kiểm tra | Tồn đọng |
 |------|----|------|------------------|----------|
+| 2026-12-07 | B / AI | T3.1 | `npx hardhat run scripts/deploy.ts` (deploy + cấp 4 role demo + ghi `frontend/public/deployment.json`), `npx hardhat test` (6 passing), `npm run format:check`, `npm run typecheck` đều qua; `deployment.json` được `.gitignore` bỏ qua đúng | Có thể làm tiếp T4.1–T4.2 (khung frontend + hook) trong lúc chờ A và C xong Pha 1 |
 | 2026-12-07 | B / AI | T1.2a, T1.4, T1.6b, T1.7b | `npx hardhat compile` (solc 0.8.28), `npx hardhat test` (6 passing), `npm run lint` (0 errors), `npm run format:check`, `npm run typecheck` đều qua | T1.8b chờ A hoàn thành code contract (T1.2b, T1.3, T1.7a); test đầy đủ cho FR-05 & FR-09 (có lô thật) sẽ làm ở T2.2 sau khi có `registerBatch` |
 | 2026-12-07 | B / AI | T1.1 | `npx hardhat compile` (solc 0.8.28), `npx hardhat test` (2 passing), `npm run lint` (0 errors), `npm run format:check`, `npm run typecheck` đều qua | Các hàm ghi/đọc của A, B, C ở Pha 1 |
 | 2026-12-07 | B / AI | T0.2, T0.3, T0.5 (cập nhật OpenZeppelin) | `npm run lint` (0 errors, 2 warnings ở contract rỗng), `npm run format:check`, `npm run typecheck`, `npx hardhat compile`, `npx hardhat test` (1 passing) đều qua; `git status` sạch | T0.4 (cả nhóm xác nhận tech stack) & T0.5 (A và C chạy `npm ci` + compile + test + cấu hình MetaMask trên máy họ) |
