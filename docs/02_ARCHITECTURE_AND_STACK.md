@@ -47,12 +47,12 @@ Nguyên tắc:
 | Test | Mocha + Chai + ethers (plugin của Hardhat 3, theo hướng dẫn "Testing with Ethers and Mocha") | Dùng chung một thư viện (ethers) cho test, script và frontend, ít khái niệm phải học | `@nomicfoundation/hardhat-toolbox-mocha-ethers 4.0.0` (`mocha 12.0.3`, `chai 6.3.0`) |
 | Thư viện contract | OpenZeppelin Contracts **5.x** (`AccessControl`) | Đã được kiểm toán, không tự viết lại phân quyền | `@openzeppelin/contracts 5.6.1` |
 | Triển khai | Script TypeScript `scripts/deploy.ts` (không dùng Hardhat Ignition) | Cần tự cấp role và sinh `deployment.json` cho frontend | — |
-| Frontend | React + Vite + TypeScript (mẫu `react-ts`) + React Router | Phổ biến, nhiều ví dụ | `<điền>` |
-| Giao diện | Tailwind CSS, không dùng thư viện component | UI đồng nhất giữa 3 người, ít phụ thuộc | `<điền>` |
+| Frontend | React + Vite + TypeScript (mẫu `react-ts`) + React Router | Phổ biến, nhiều ví dụ | `react 19.3.1`, `vite 8.4.1`, `react-router-dom 7.18.7`, `typescript 6.0.3` |
+| Giao diện | Tailwind CSS, không dùng thư viện component | UI đồng nhất giữa 3 người, ít phụ thuộc | `tailwindcss 4.3.5`, `@tailwindcss/vite 4.3.5` |
 | Tương tác chain | **ethers v6** (nhánh 6.x) | API gọn, dễ học hơn lựa chọn thay thế | `ethers 6.17.0` |
 | Ví | MetaMask | Phổ biến nhất, đủ cho mạng local | — |
 | QR | `qrcode.react` để sinh; thư viện quét camera do `A` chọn ở T5.5 sau khi kiểm tra còn được bảo trì (không có thì chỉ nhập ID tay) | Thư viện quét hay bị bỏ rơi | `<điền>` |
-| Lint/format | solhint, prettier (+ plugin Solidity), eslint | | `solhint 6.2.5`, `prettier 3.10.2`, `prettier-plugin-solidity 2.5.0` *(eslint thêm ở Pha 4 cùng frontend)* |
+| Lint/format | solhint, prettier (+ plugin Solidity), eslint | | `solhint 6.2.5`, `prettier 3.10.2`, `prettier-plugin-solidity 2.5.0`, `eslint 10.16.0` |
 | Quản lý gói | npm; hai `package.json` (gốc và `frontend/`) | Đơn giản, đồng nhất | — |
 | Dữ liệu off-chain | File JSON tĩnh trong `frontend/public/metadata/` | Không cần backend hay IPFS | — |
 | Mạng | Hardhat local (chainId 31337); Sepolia là tùy chọn, làm cuối cùng | | — |
