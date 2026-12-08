@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { AdminPanel } from "../components/AdminPanel";
+import { CertifierPanel } from "../components/CertifierPanel";
 import { ProducerPanel } from "../components/ProducerPanel";
 import { RoleBadge } from "../components/RoleBadge";
 import { useContract } from "../hooks/useContract";
@@ -200,13 +202,28 @@ export function Dashboard() {
             role="tabpanel"
             className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"
           >
-            {activeTab === "producer" ? (
+            {activeTab === "admin" ? (
+              <AdminPanel
+                readContract={readContract}
+                writeContract={writeContract}
+                abi={deployment.abi}
+                onRolesUpdated={refreshRoles}
+              />
+            ) : activeTab === "producer" ? (
               <ProducerPanel
                 account={account}
                 readContract={readContract}
                 writeContract={writeContract}
                 abi={deployment.abi}
                 deploymentBlock={deployment.deploymentBlock}
+              />
+            ) : activeTab === "certifier" ? (
+              <CertifierPanel
+                account={account}
+                isAdmin={roles.admin}
+                readContract={readContract}
+                writeContract={writeContract}
+                abi={deployment.abi}
               />
             ) : (
               <>
