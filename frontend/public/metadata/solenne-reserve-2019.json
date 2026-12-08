@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "Villa Solenne Reserve",
+  "vintage": 2019,
+  "grapeVarieties": ["Sangiovese"],
+  "appellation": "Chianti Classico DOCG",
+  "country": "IT",
+  "abvPercent": 14.0,
+  "volumeMl": 750,
+  "tastingNotes": "Hương mận khô, thảo mộc Địa Trung Hải và thoảng vị ca cao rang.",
+  "images": [],
+  "producer": {
+    "name": "Tenuta Solenne Estate (Mẫu)",
+    "website": "https://example.com"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "Chateau Aurelia Grand Reserve",
+  "vintage": 2018,
+  "grapeVarieties": ["Cabernet Sauvignon", "Merlot"],
+  "appellation": "Pauillac AOC",
+  "country": "FR",
+  "abvPercent": 13.5,
+  "volumeMl": 750,
+  "tastingNotes": "Hương lý chua đen, gỗ sồi Pháp và tuyết tùng, hậu vị cân bằng kéo dài.",
+  "images": [],
+  "producer": {
+    "name": "Domaine Aurelia Vineyards (Mẫu)",
+    "website": "https://example.com"
+  }
+}

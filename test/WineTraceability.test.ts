@@ -177,3 +177,495 @@ describe("WineTraceability — Module B (Access, Certification, Recall, Views)",
     });
   });
 });
+
+function createDefaultBatchInput(overrides: Record<string, unknown> = {}) {
+  return {
+    name: "Grand Cru Reserve",
+    grapeVariety: "Cabernet Sauvignon",
+    appellation: "Pauillac AOC",
+    vintage: 2018,
+    abvDeciPercent: 135,
+    volumeMl: 750,
+    totalBottles: 5,
+    metadataURI: "/metadata/grand-cru-2018.json",
+    metadataHash: ethers.keccak256(
+      ethers.toUtf8Bytes("grand-cru-2018-metadata"),
+    ),
+    ...overrides,
+  };
+}
+
+function hashSecret(secret: string): string {
+  return ethers.solidityPackedKeccak256(["string"], [secret]);
+}
+
+describe("WineTraceability — Module A (Production, Query & Verification)", function () {
+  describe("FR-02: registerBatch", function () {
+    it("should allow producer to register batch with initial state and emit BatchRegistered", async function () {
+      const { contract, producer } =
+        await networkHelpers.loadFixture(deployFixture);
+      const input = createDefaultBatchInput();
+
+      const tx = await contract.connect(producer).registerBatch(input);
+      const receipt = await tx.wait();
+      const block = await ethers.provider.getBlock(receipt!.blockNumber);
+
+      await expect(tx)
+        .to.emit(contract, "BatchRegistered")
+        .withArgs(
+          1n,
+          producer.address,
+          input.name,
+          input.vintage,
+          input.metadataHash,
+          input.metadataURI,
+        );
+
+      expect(await contract.batchCount()).to.equal(1n);
+
+      const batch = await contract.getBatch(1n);
+      expect(batch.id).to.equal(1n);
+      expect(batch.producer).to.equal(producer.address);
+      expect(batch.custodian).to.equal(producer.address);
+      expect(batch.pendingCustodian).to.equal(ethers.ZeroAddress);
+      expect(batch.stage).to.equal(0n); // Harvested
+      expect(batch.recalled).to.equal(false);
+      expect(batch.vintage).to.equal(2018n);
+      expect(batch.abvDeciPercent).to.equal(135n);
+      expect(batch.volumeMl).to.equal(750n);
+      expect(batch.totalBottles).to.equal(5n);
+      expect(batch.registeredBottles).to.equal(0n);
+      expect(batch.createdAt).to.equal(BigInt(block!.timestamp));
+      expect(batch.name).to.equal(input.name);
+      expect(batch.grapeVariety).to.equal(input.grapeVariety);
+      expect(batch.appellation).to.equal(input.appellation);
+      expect(batch.metadataURI).to.equal(input.metadataURI);
+      expect(batch.metadataHash).to.equal(input.metadataHash);
+    });
+
+    it("should increment batchId sequentially for multiple batches", async function () {
+      const { contract, producer } =
+        await networkHelpers.loadFixture(deployFixture);
+
+      await contract.connect(producer).registerBatch(createDefaultBatchInput());
+      await contract
+        .connect(producer)
+        .registerBatch(
+          createDefaultBatchInput({ name: "Estate Reserve 2020" }),
+        );
+
+      expect(await contract.batchCount()).to.equal(2n);
+      expect((await contract.getBatch(1n)).id).to.equal(1n);
+      expect((await contract.getBatch(2n)).id).to.equal(2n);
+      expect((await contract.getBatch(2n)).name).to.equal(
+        "Estate Reserve 2020",
+      );
+    });
+
+    it("should reject non-producer or revoked producer", async function () {
+      const { contract, admin, producer, stranger, roles } =
+        await networkHelpers.loadFixture(deployFixture);
+      const input = createDefaultBatchInput();
+
+      await expect(contract.connect(stranger).registerBatch(input))
+        .to.be.revertedWithCustomError(
+          contract,
+          "AccessControlUnauthorizedAccount",
+        )
+        .withArgs(stranger.address, roles.PRODUCER_ROLE);
+
+      await contract
+        .connect(admin)
+        .revokeRole(roles.PRODUCER_ROLE, producer.address);
+
+      await expect(contract.connect(producer).registerBatch(input))
+        .to.be.revertedWithCustomError(
+          contract,
+          "AccessControlUnauthorizedAccount",
+        )
+        .withArgs(producer.address, roles.PRODUCER_ROLE);
+    });
+
+    it("should reject empty strings and strings exceeding MAX_STRING_BYTES", async function () {
+      const { contract, producer } =
+        await networkHelpers.loadFixture(deployFixture);
+      const maxLen = Number(await contract.MAX_STRING_BYTES());
+      const validMaxStr = "a".repeat(maxLen);
+      const tooLongStr = "a".repeat(maxLen + 1);
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ name: "" })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("name");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ grapeVariety: "" })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("grapeVariety");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ appellation: "" })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("appellation");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ metadataURI: "" })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("metadataURI");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ name: tooLongStr })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("name");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ metadataURI: tooLongStr })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("metadataURI");
+
+      // Giá trị biên đúng MAX_STRING_BYTES phải hợp lệ
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ name: validMaxStr })),
+      ).to.emit(contract, "BatchRegistered");
+    });
+
+    it("should reject invalid numeric bounds and zero metadataHash, while accepting boundary values", async function () {
+      const { contract, producer } =
+        await networkHelpers.loadFixture(deployFixture);
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ vintage: 1899 })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("vintage");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ vintage: 2101 })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("vintage");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ abvDeciPercent: 0 })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("abvDeciPercent");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ abvDeciPercent: 251 })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("abvDeciPercent");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ volumeMl: 0 })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("volumeMl");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(createDefaultBatchInput({ totalBottles: 0 })),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("totalBottles");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(
+            createDefaultBatchInput({ metadataHash: ethers.ZeroHash }),
+          ),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("metadataHash");
+
+      // Giá trị biên hợp lệ: vintage 1900 & 2100, abv 1 & 250
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(
+            createDefaultBatchInput({ vintage: 1900, abvDeciPercent: 1 }),
+          ),
+      ).to.emit(contract, "BatchRegistered");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBatch(
+            createDefaultBatchInput({ vintage: 2100, abvDeciPercent: 250 }),
+          ),
+      ).to.emit(contract, "BatchRegistered");
+    });
+  });
+
+  describe("FR-03: advanceStage", function () {
+    it("should advance sequentially from Harvested to Bottled and emit StageAdvanced", async function () {
+      const { contract, producer } =
+        await networkHelpers.loadFixture(deployFixture);
+      await contract.connect(producer).registerBatch(createDefaultBatchInput());
+
+      for (const expectedStage of [1n, 2n, 3n]) {
+        const tx = await contract.connect(producer).advanceStage(1n);
+        const receipt = await tx.wait();
+        const block = await ethers.provider.getBlock(receipt!.blockNumber);
+
+        await expect(tx)
+          .to.emit(contract, "StageAdvanced")
+          .withArgs(
+            1n,
+            expectedStage,
+            producer.address,
+            BigInt(block!.timestamp),
+          );
+        expect((await contract.getBatch(1n)).stage).to.equal(expectedStage);
+      }
+
+      await expect(
+        contract.connect(producer).advanceStage(1n),
+      ).to.be.revertedWithCustomError(contract, "InvalidStage");
+    });
+
+    it("should reject non-owner producer, non-existent batch, and recalled batch", async function () {
+      const { contract, admin, producer, stranger, roles } =
+        await networkHelpers.loadFixture(deployFixture);
+
+      await expect(contract.connect(producer).advanceStage(99n))
+        .to.be.revertedWithCustomError(contract, "BatchNotFound")
+        .withArgs(99n);
+
+      await contract.connect(producer).registerBatch(createDefaultBatchInput());
+      await contract
+        .connect(admin)
+        .grantRole(roles.PRODUCER_ROLE, stranger.address);
+
+      await expect(
+        contract.connect(stranger).advanceStage(1n),
+      ).to.be.revertedWithCustomError(contract, "NotBatchProducer");
+
+      await contract.connect(admin).recallBatch(1n, "Batch spoiled");
+      await expect(
+        contract.connect(producer).advanceStage(1n),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    });
+  });
+
+  describe("FR-04: registerBottles", function () {
+    it("should register bottles incrementally once Bottled and emit BottlesRegistered", async function () {
+      const { contract, producer } =
+        await networkHelpers.loadFixture(deployFixture);
+      await contract
+        .connect(producer)
+        .registerBatch(createDefaultBatchInput({ totalBottles: 5 }));
+
+      // Chưa tới Bottled -> từ chối
+      await expect(
+        contract.connect(producer).registerBottles(1n, [hashSecret("s1")]),
+      ).to.be.revertedWithCustomError(contract, "InvalidStage");
+
+      await contract.connect(producer).advanceStage(1n);
+      await contract.connect(producer).advanceStage(1n);
+      await contract.connect(producer).advanceStage(1n);
+
+      const batch1Hashes = [
+        hashSecret("secret-1"),
+        hashSecret("secret-2"),
+        hashSecret("secret-3"),
+      ];
+      await expect(contract.connect(producer).registerBottles(1n, batch1Hashes))
+        .to.emit(contract, "BottlesRegistered")
+        .withArgs(1n, 1n, 3n, producer.address);
+
+      const batch2Hashes = [hashSecret("secret-4"), hashSecret("secret-5")];
+      await expect(contract.connect(producer).registerBottles(1n, batch2Hashes))
+        .to.emit(contract, "BottlesRegistered")
+        .withArgs(1n, 4n, 2n, producer.address);
+
+      expect(await contract.bottleCount()).to.equal(5n);
+      const batch = await contract.getBatch(1n);
+      expect(batch.registeredBottles).to.equal(5n);
+
+      const bottle4 = await contract.getBottle(4n);
+      expect(bottle4.batchId).to.equal(1n);
+      expect(bottle4.codeHash).to.equal(hashSecret("secret-4"));
+      expect(bottle4.status).to.equal(0n); // Active
+      expect(bottle4.soldAt).to.equal(0n);
+      expect(bottle4.soldBy).to.equal(ethers.ZeroAddress);
+
+      // Vượt totalBottles -> từ chối
+      await expect(
+        contract
+          .connect(producer)
+          .registerBottles(1n, [hashSecret("secret-6")]),
+      ).to.be.revertedWithCustomError(contract, "BottleCapExceeded");
+    });
+
+    it("should reject empty array, over MAX_BOTTLES_PER_CALL, zero hash, unauthorized caller, and recalled batch", async function () {
+      const { contract, admin, producer, stranger } =
+        await networkHelpers.loadFixture(deployFixture);
+      await contract
+        .connect(producer)
+        .registerBatch(createDefaultBatchInput({ totalBottles: 150 }));
+      await contract.connect(producer).advanceStage(1n);
+      await contract.connect(producer).advanceStage(1n);
+      await contract.connect(producer).advanceStage(1n);
+
+      await expect(
+        contract.connect(producer).registerBottles(99n, [hashSecret("x")]),
+      )
+        .to.be.revertedWithCustomError(contract, "BatchNotFound")
+        .withArgs(99n);
+
+      await expect(
+        contract.connect(stranger).registerBottles(1n, [hashSecret("x")]),
+      ).to.be.revertedWithCustomError(contract, "NotBatchProducer");
+
+      await expect(contract.connect(producer).registerBottles(1n, []))
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("codeHashes");
+
+      const maxPerCall = Number(await contract.MAX_BOTTLES_PER_CALL());
+      const tooMany = Array.from({ length: maxPerCall + 1 }, (_, i) =>
+        hashSecret(`over-${i}`),
+      );
+      await expect(
+        contract.connect(producer).registerBottles(1n, tooMany),
+      ).to.be.revertedWithCustomError(contract, "TooManyBottles");
+
+      await expect(
+        contract
+          .connect(producer)
+          .registerBottles(1n, [hashSecret("ok"), ethers.ZeroHash]),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("codeHash");
+
+      await contract.connect(producer).recallBatch(1n, "Label defect");
+      await expect(
+        contract
+          .connect(producer)
+          .registerBottles(1n, [hashSecret("after-recall")]),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+      expect(await contract.bottleCount()).to.equal(0n);
+      void admin;
+    });
+
+    it("should support registering MAX_BOTTLES_PER_CALL (100) bottles in one transaction", async function () {
+      const { contract, producer } =
+        await networkHelpers.loadFixture(deployFixture);
+      await contract
+        .connect(producer)
+        .registerBatch(createDefaultBatchInput({ totalBottles: 100 }));
+      await contract.connect(producer).advanceStage(1n);
+      await contract.connect(producer).advanceStage(1n);
+      await contract.connect(producer).advanceStage(1n);
+
+      const hundredHashes = Array.from({ length: 100 }, (_, i) =>
+        hashSecret(`bulk-secret-${i + 1}`),
+      );
+      const tx = await contract
+        .connect(producer)
+        .registerBottles(1n, hundredHashes);
+      const receipt = await tx.wait();
+
+      expect(await contract.bottleCount()).to.equal(100n);
+      expect(receipt!.gasUsed).to.be.greaterThan(0n);
+      expect(await contract.verifyBottle(100n, "bulk-secret-100")).to.equal(3n);
+    });
+  });
+
+  describe("FR-10 & FR-11: Query views and verifyBottle", function () {
+    it("should revert getBatch, getBottle, getBottleReport for missing IDs", async function () {
+      const { contract, stranger } =
+        await networkHelpers.loadFixture(deployFixture);
+
+      await expect(contract.connect(stranger).getBatch(1n))
+        .to.be.revertedWithCustomError(contract, "BatchNotFound")
+        .withArgs(1n);
+
+      await expect(contract.connect(stranger).getBottle(1n))
+        .to.be.revertedWithCustomError(contract, "BottleNotFound")
+        .withArgs(1n);
+
+      await expect(contract.connect(stranger).getBottleReport(1n))
+        .to.be.revertedWithCustomError(contract, "BottleNotFound")
+        .withArgs(1n);
+    });
+
+    it("should return bottle report and verify codes accurately including recall precedence", async function () {
+      const { contract, admin, producer, stranger } =
+        await networkHelpers.loadFixture(deployFixture);
+      const secret = "8f3c2a1b9e4d7065aabbccddeeff0011";
+
+      await contract.connect(producer).registerBatch(createDefaultBatchInput());
+      await contract.connect(producer).advanceStage(1n);
+      await contract.connect(producer).advanceStage(1n);
+      await contract.connect(producer).advanceStage(1n);
+      await contract
+        .connect(producer)
+        .registerBottles(1n, [hashSecret(secret)]);
+
+      const [bottle, batch] = await contract
+        .connect(stranger)
+        .getBottleReport(1n);
+      expect(bottle.batchId).to.equal(1n);
+      expect(bottle.codeHash).to.equal(hashSecret(secret));
+      expect(batch.id).to.equal(1n);
+      expect(batch.name).to.equal("Grand Cru Reserve");
+
+      // VerifyResult: NotFound=0, CodeMismatch=1, BatchRecalled=2, Authentic=3
+      expect(
+        await contract.connect(stranger).verifyBottle(999n, secret),
+      ).to.equal(0n);
+      expect(
+        await contract.connect(stranger).verifyBottle(1n, "wrong-code"),
+      ).to.equal(1n);
+      expect(await contract.connect(stranger).verifyBottle(1n, "")).to.equal(
+        1n,
+      );
+      expect(
+        await contract.connect(stranger).verifyBottle(1n, secret),
+      ).to.equal(3n);
+
+      // Sau khi recall, ưu tiên trả BatchRecalled ngay cả khi mã đúng hoặc sai
+      await contract.connect(admin).recallBatch(1n, "Contamination suspected");
+      expect(
+        await contract.connect(stranger).verifyBottle(1n, secret),
+      ).to.equal(2n);
+      expect(
+        await contract.connect(stranger).verifyBottle(1n, "wrong-code"),
+      ).to.equal(2n);
+    });
+  });
+});
