@@ -49,6 +49,31 @@ async function deployFixture() {
   };
 }
 
+async function batchBottledFixture() {
+  const base = await deployFixture();
+  const { contract, producer } = base;
+
+  await contract.connect(producer).registerBatch(createDefaultBatchInput());
+  await contract.connect(producer).advanceStage(1n); // Fermenting
+  await contract.connect(producer).advanceStage(1n); // Aging
+  await contract.connect(producer).advanceStage(1n); // Bottled
+
+  const secrets = [
+    "BOTTLE-SECRET-0001",
+    "BOTTLE-SECRET-0002",
+    "BOTTLE-SECRET-0003",
+  ];
+  const codeHashes = secrets.map(hashSecret);
+  await contract.connect(producer).registerBottles(1n, codeHashes);
+
+  return {
+    ...base,
+    batchId: 1n,
+    secrets,
+    codeHashes,
+  };
+}
+
 describe("WineTraceability — Module B (Access, Certification, Recall, Views)", function () {
   describe("Deployment & Constructor", function () {
     it("should grant DEFAULT_ADMIN_ROLE to admin and initialize counters to 0", async function () {
@@ -174,6 +199,272 @@ describe("WineTraceability — Module B (Access, Certification, Recall, Views)",
       await expect(contract.connect(stranger).isCertificationValid(99n, 0n))
         .to.be.revertedWithCustomError(contract, "BatchNotFound")
         .withArgs(99n);
+    });
+  });
+
+  describe("FR-05: issueCertification, revokeCertification & validity views", function () {
+    it("should allow certifier to issue non-expiring and expiring certifications and check expiry", async function () {
+      const { contract, certifier, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+      const docHash1 = ethers.keccak256(ethers.toUtf8Bytes("organic-cert-pdf"));
+      const docHash2 = ethers.keccak256(ethers.toUtf8Bytes("aoc-cert-pdf"));
+
+      await expect(
+        contract
+          .connect(certifier)
+          .issueCertification(batchId, "Organic", docHash1, 0n),
+      )
+        .to.emit(contract, "CertificationIssued")
+        .withArgs(batchId, 0n, certifier.address, "Organic", docHash1, 0n);
+
+      const latestTime = await networkHelpers.time.latest();
+      const expiresAt = BigInt(latestTime + 3600);
+
+      await expect(
+        contract
+          .connect(certifier)
+          .issueCertification(
+            batchId,
+            "Appellation Verified",
+            docHash2,
+            expiresAt,
+          ),
+      )
+        .to.emit(contract, "CertificationIssued")
+        .withArgs(
+          batchId,
+          1n,
+          certifier.address,
+          "Appellation Verified",
+          docHash2,
+          expiresAt,
+        );
+
+      const certs = await contract.getCertifications(batchId);
+      expect(certs.length).to.equal(2);
+      expect(certs[0].certifier).to.equal(certifier.address);
+      expect(certs[0].name).to.equal("Organic");
+      expect(certs[0].docHash).to.equal(docHash1);
+      expect(certs[0].expiresAt).to.equal(0n);
+      expect(certs[0].revoked).to.equal(false);
+
+      expect(await contract.isCertificationValid(batchId, 0n)).to.equal(true);
+      expect(await contract.isCertificationValid(batchId, 1n)).to.equal(true);
+
+      // Tăng thời gian qua hạn của chứng nhận thứ 2
+      await networkHelpers.time.increase(3601);
+      expect(await contract.isCertificationValid(batchId, 0n)).to.equal(true);
+      expect(await contract.isCertificationValid(batchId, 1n)).to.equal(false);
+    });
+
+    it("should reject invalid certification inputs and out-of-bounds index", async function () {
+      const { contract, certifier, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+      const docHash = ethers.keccak256(ethers.toUtf8Bytes("cert-doc"));
+      const tooLongName = "A".repeat(129);
+      const pastTime = BigInt((await networkHelpers.time.latest()) - 10);
+
+      await expect(
+        contract
+          .connect(certifier)
+          .issueCertification(batchId, "", docHash, 0n),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("name");
+
+      await expect(
+        contract
+          .connect(certifier)
+          .issueCertification(batchId, tooLongName, docHash, 0n),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("name");
+
+      await expect(
+        contract
+          .connect(certifier)
+          .issueCertification(batchId, "Organic", ethers.ZeroHash, 0n),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("docHash");
+
+      await expect(
+        contract
+          .connect(certifier)
+          .issueCertification(batchId, "Organic", docHash, pastTime),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("expiresAt");
+
+      await expect(
+        contract.isCertificationValid(batchId, 0n),
+      ).to.be.revertedWithCustomError(contract, "CertificationNotFound");
+
+      await expect(
+        contract.connect(certifier).revokeCertification(batchId, 0n, "Expired"),
+      ).to.be.revertedWithCustomError(contract, "CertificationNotFound");
+    });
+
+    it("should allow issuing certifier and admin to revoke, and reject unauthorized or duplicate revocation", async function () {
+      const { contract, admin, certifier, stranger, consumer, roles, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+      const docHash = ethers.keccak256(ethers.toUtf8Bytes("cert-doc"));
+
+      // Cấp thêm quyền CERTIFIER_ROLE cho consumer để kiểm tra certifier khác không thu hồi hộ được
+      await contract
+        .connect(admin)
+        .grantRole(roles.CERTIFIER_ROLE, consumer.address);
+
+      await contract
+        .connect(certifier)
+        .issueCertification(batchId, "Organic", docHash, 0n);
+      await contract
+        .connect(certifier)
+        .issueCertification(batchId, "Lab Passed", docHash, 0n);
+
+      await expect(
+        contract
+          .connect(consumer)
+          .revokeCertification(batchId, 0n, "Other certifier"),
+      ).to.be.revertedWithCustomError(contract, "NotAuthorizedToRevoke");
+
+      await expect(
+        contract.connect(stranger).revokeCertification(batchId, 0n, "Stranger"),
+      ).to.be.revertedWithCustomError(contract, "NotAuthorizedToRevoke");
+
+      await expect(
+        contract.connect(certifier).revokeCertification(batchId, 0n, ""),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("reason");
+
+      await expect(
+        contract
+          .connect(certifier)
+          .revokeCertification(batchId, 0n, "Failed re-audit"),
+      )
+        .to.emit(contract, "CertificationRevoked")
+        .withArgs(batchId, 0n, certifier.address, "Failed re-audit");
+
+      expect(await contract.isCertificationValid(batchId, 0n)).to.equal(false);
+
+      await expect(
+        contract
+          .connect(certifier)
+          .revokeCertification(batchId, 0n, "Duplicate"),
+      ).to.be.revertedWithCustomError(contract, "CertificationAlreadyRevoked");
+
+      // Admin cũng có quyền thu hồi chứng nhận
+      await expect(
+        contract
+          .connect(admin)
+          .revokeCertification(batchId, 1n, "Admin override"),
+      )
+        .to.emit(contract, "CertificationRevoked")
+        .withArgs(batchId, 1n, admin.address, "Admin override");
+
+      expect(await contract.isCertificationValid(batchId, 1n)).to.equal(false);
+    });
+
+    it("should block new certification on recalled batch while still allowing revocation", async function () {
+      const { contract, producer, certifier, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+      const docHash = ethers.keccak256(ethers.toUtf8Bytes("cert-doc"));
+
+      await contract
+        .connect(certifier)
+        .issueCertification(batchId, "Organic", docHash, 0n);
+      await contract
+        .connect(producer)
+        .recallBatch(batchId, "Cork taint detected");
+
+      await expect(
+        contract
+          .connect(certifier)
+          .issueCertification(batchId, "New Cert", docHash, 0n),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+
+      await expect(
+        contract
+          .connect(certifier)
+          .revokeCertification(batchId, 0n, "Batch recalled"),
+      )
+        .to.emit(contract, "CertificationRevoked")
+        .withArgs(batchId, 0n, certifier.address, "Batch recalled");
+    });
+  });
+
+  describe("FR-09: recallBatch", function () {
+    it("should allow batch producer to recall and block subsequent state transitions", async function () {
+      const { contract, producer, certifier, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+
+      // Tạo thêm lô thứ 2 còn ở Harvested để kiểm tra chặn advanceStage sau recall
+      await contract.connect(producer).registerBatch(createDefaultBatchInput());
+      const harvestBatchId = 2n;
+
+      await expect(
+        contract
+          .connect(producer)
+          .recallBatch(harvestBatchId, "Contaminated grapes"),
+      ).to.emit(contract, "BatchRecalled");
+
+      expect((await contract.getBatch(harvestBatchId)).recalled).to.equal(true);
+
+      await expect(
+        contract.connect(producer).advanceStage(harvestBatchId),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+
+      await contract.connect(producer).recallBatch(batchId, "Seal defect");
+      const extraHash = hashSecret("EXTRA-BOTTLE");
+      const docHash = ethers.keccak256(ethers.toUtf8Bytes("doc"));
+
+      await expect(
+        contract.connect(producer).registerBottles(batchId, [extraHash]),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+
+      await expect(
+        contract
+          .connect(certifier)
+          .issueCertification(batchId, "Organic", docHash, 0n),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+
+      await expect(
+        contract.connect(producer).recallBatch(batchId, "Second recall"),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    });
+
+    it("should allow admin to recall batch and reject other producers, strangers, or invalid reasons", async function () {
+      const { contract, admin, stranger, consumer, roles, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+
+      // Cấp PRODUCER_ROLE cho consumer (producer khác, không phải chủ lô)
+      await contract
+        .connect(admin)
+        .grantRole(roles.PRODUCER_ROLE, consumer.address);
+
+      await expect(
+        contract.connect(consumer).recallBatch(batchId, "Not my batch"),
+      ).to.be.revertedWithCustomError(contract, "NotBatchProducer");
+
+      await expect(
+        contract.connect(stranger).recallBatch(batchId, "Stranger recall"),
+      ).to.be.revertedWithCustomError(contract, "NotBatchProducer");
+
+      await expect(contract.connect(admin).recallBatch(batchId, ""))
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("reason");
+
+      await expect(
+        contract.connect(admin).recallBatch(batchId, "R".repeat(129)),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("reason");
+
+      await expect(
+        contract.connect(admin).recallBatch(batchId, "Regulatory recall"),
+      ).to.emit(contract, "BatchRecalled");
+      expect((await contract.getBatch(batchId)).recalled).to.equal(true);
     });
   });
 });

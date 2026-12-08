@@ -42,12 +42,12 @@ Quy ước ID: `T<pha>.<số>`; việc tách cho nhiều người có hậu tố
 - [x] **T1.7a** `A·2` `getBatch`, `getBottle`, `getBottleReport`, `verifyBottle` (FR-10, FR-11).
 - [x] **T1.7b** `B·1` `getCertifications`, `isCertificationValid`, `batchCount`, `bottleCount`.
 - [ ] **T1.8a** `A·1` Rà soát phần contract của `C` với `05_SECURITY_CHECKLIST.md`.
-- [ ] **T1.8b** `B·1` Rà soát phần contract của `A` với `05_SECURITY_CHECKLIST.md`.
+- [x] **T1.8b** `B·1` Rà soát phần contract của `A` với `05_SECURITY_CHECKLIST.md`.
 - [ ] **T1.8c** `C·1` Rà soát phần contract của `B` với `05_SECURITY_CHECKLIST.md`.
 
 ### Pha 2 — Kiểm thử contract
 - [ ] **T2.1** `B·1` Fixture dùng chung: `deployFixture`, `batchBottledFixture`, `batchAtRetailerFixture`.
-- [ ] **T2.2** `B·4` Test FR-01, FR-05, FR-09.
+- [x] **T2.2** `B·4` Test FR-01, FR-05, FR-09.
 - [x] **T2.3** `A·5` Test FR-02, FR-03, FR-04, FR-10, FR-11.
 - [ ] **T2.4** `C·5` Test FR-06, FR-07, FR-08.
 - [ ] **T2.5** `C·2` Test bất biến, đường biên, kịch bản end-to-end.
@@ -66,9 +66,9 @@ Quy ước ID: `T<pha>.<số>`; việc tách cho nhiều người có hậu tố
 
 - [x] **T4.1** `B·2` Khung Vite + routing + `WalletConnect` + kiểm tra mạng.
 - [x] **T4.2** `B·2` Hook `useContract`, `useRoles`; dashboard theo vai trò (khung).
-- [ ] **T4.3** `B·1` Admin: cấp/thu hồi role.
+- [x] **T4.3** `B·1` Admin: cấp/thu hồi role.
 - [x] **T4.4** `A·3` Producer: tạo lô, chuyển giai đoạn, đăng ký chai.
-- [ ] **T4.5** `B·2` Certifier: cấp/thu hồi chứng nhận.
+- [x] **T4.5** `B·2` Certifier: cấp/thu hồi chứng nhận.
 - [ ] **T4.6** `C·3` Distributor/Retailer: giao nhận, ghi điều kiện, đánh dấu bán.
 - [x] **T4.7** `A·2` `TxButton`, `lib/errors.ts` (ánh xạ lỗi → tiếng Việt).
 
@@ -78,14 +78,14 @@ Quy ước ID: `T<pha>.<số>`; việc tách cho nhiều người có hậu tố
 - [ ] **T5.3** `C·3` Timeline từ event log + đối chiếu hash metadata.
 - [ ] **T5.4** `C·2` Cảnh báo bổ sung (recall, chứng nhận hết hạn, chai chưa bán, nhiệt độ).
 - [x] **T5.5** `A·2` `QRCard`: sinh/in QR; quét camera ở trang chủ.
-- [ ] **T5.6** `B·2` Trang `/batch/:id`.
+- [x] **T5.6** `B·2` Trang `/batch/:id`.
 
 ### Pha 6 — Hoàn thiện
 - [ ] **T6.1a** `A·1` Chạy checklist thủ công (`06_TESTING_GUIDE.md` mục 5) cho giao diện của `C`.
 - [ ] **T6.1b** `B·1` Chạy checklist thủ công cho giao diện của `A`.
 - [ ] **T6.1c** `C·1` Chạy checklist thủ công cho giao diện của `B`.
 - [x] **T6.2a** `A·1` Responsive cho điện thoại + kiểm tra tương phản: trang của `A`.
-- [ ] **T6.2b** `B·1` Như trên: trang của `B`.
+- [x] **T6.2b** `B·1` Như trên: trang của `B`.
 - [ ] **T6.2c** `C·1` Như trên: trang của `C`.
 - [ ] **T6.3** `B·2` `README.md` đầy đủ; thử dựng lại từ máy sạch theo README.
 - [ ] **T6.4** `C·1` Rà soát bảo mật cuối (`05`), quét repo tìm secret.
@@ -157,6 +157,7 @@ Chia theo **lát dọc**: mỗi người phụ trách một nhóm chức năng t
 
 | Ngày | Ai | Việc | Kết quả kiểm tra | Tồn đọng |
 |------|----|------|------------------|----------|
+| 2026-12-08 | B / AI | T1.8b, T2.1 (một phần), T2.2, T4.3, T4.5, T5.6, T6.2b | Rà soát bảo mật Module A đạt `05_SECURITY_CHECKLIST.md`; `npx hardhat test` (24 passing), `npm run format:check`, `npm run typecheck`, `npm --prefix frontend run typecheck`, `lint` (0 errors, 0 warnings), `build` (`tsc -b && vite build`, 348ms) đều qua sạch | T2.1 còn `batchAtRetailerFixture` chờ C xong T1.5; T6.1b (test thủ công UI của A), T6.3 (README đầy đủ sau khi C xong T3.4), Pha 7 |
 | 2026-12-08 | A / AI | T1.2b, T1.3, T1.7a, T2.3, T3.2, T3.3, T4.4, T4.7, T5.1, T5.2, T5.5, T6.2a | `npm run compile` (solc 0.8.28), `npm test` (18 passing), `npm run lint` (0 errors, 0 cảnh báo ở module A), `npm run format:check`, `npm run typecheck`, `node scripts/hash-metadata.ts`, `node scripts/generate-bottle-codes.ts`, `npm --prefix frontend run typecheck`, `lint` (0 errors), `build` (Vite 8.4.1) đều qua; `private/` được `.gitignore` bỏ qua đúng | `T1.8a`, `T6.1a` và nút `shipBatch` trong ProducerPanel chờ `C` xong phần contract/UI (`T1.5`, `T4.6`, `T5.3`, `T5.4`); test `BatchInTransit` trên `advanceStage` chờ `shipBatch` ở `T1.5`; Pha 7 làm sau cùng |
 | 2026-12-07 | B / AI | T4.2 | `npm --prefix frontend run typecheck`, `lint`, `build` đều qua sạch (0 lỗi, 0 cảnh báo) | Tiếp theo: T4.3 (Admin panel), T4.5 (Certifier panel), T5.6 (`/batch/:id`) |
 | 2026-12-07 | B / AI | T4.1 | `npm --prefix frontend run typecheck`, `lint`, `build` (Vite 8.4.1, React 19.3.1, Tailwind 4.3.5, ethers 6.17.0) đều qua sạch | Tiếp theo: T4.2 (`useContract`, `useRoles`, khung Dashboard theo vai trò) và T4.3 (Admin panel) |
