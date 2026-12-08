@@ -335,6 +335,166 @@ contract WineTraceability is AccessControl {
 
     // ===== MODULE: PRODUCTION (A) =====
 
+    /// @notice Registers a new wine batch in the Harvested stage (FR-02).
+    /// @param input Batch metadata and production parameters.
+    /// @return batchId Newly assigned batch ID starting from 1.
+    function registerBatch(
+        BatchInput calldata input
+    ) external onlyRole(PRODUCER_ROLE) returns (uint256 batchId) {
+        _validateRequiredString(input.name, "name");
+        _validateRequiredString(input.grapeVariety, "grapeVariety");
+        _validateRequiredString(input.appellation, "appellation");
+        _validateRequiredString(input.metadataURI, "metadataURI");
+
+        if (input.vintage < 1900 || input.vintage > 2100) revert InvalidInput("vintage");
+        if (input.abvDeciPercent == 0 || input.abvDeciPercent > 250) {
+            revert InvalidInput("abvDeciPercent");
+        }
+        if (input.volumeMl == 0) revert InvalidInput("volumeMl");
+        if (input.totalBottles == 0) revert InvalidInput("totalBottles");
+        if (input.metadataHash == bytes32(0)) revert InvalidInput("metadataHash");
+
+        batchId = ++_batchCount;
+        _batches[batchId] = Batch({
+            id: batchId,
+            producer: msg.sender,
+            custodian: msg.sender,
+            pendingCustodian: address(0),
+            stage: Stage.Harvested,
+            recalled: false,
+            vintage: input.vintage,
+            abvDeciPercent: input.abvDeciPercent,
+            volumeMl: input.volumeMl,
+            totalBottles: input.totalBottles,
+            registeredBottles: 0,
+            createdAt: uint64(block.timestamp),
+            name: input.name,
+            grapeVariety: input.grapeVariety,
+            appellation: input.appellation,
+            metadataURI: input.metadataURI,
+            metadataHash: input.metadataHash
+        });
+
+        emit BatchRegistered(
+            batchId,
+            msg.sender,
+            input.name,
+            input.vintage,
+            input.metadataHash,
+            input.metadataURI
+        );
+    }
+
+    /// @notice Advances a batch to the next production stage up to Bottled (FR-03).
+    /// @param batchId ID of the batch to advance.
+    function advanceStage(
+        uint256 batchId
+    )
+        external
+        onlyExistingBatch(batchId)
+        onlyBatchProducer(batchId)
+        notRecalled(batchId)
+        notInTransit(batchId)
+    {
+        Batch storage batch = _batches[batchId];
+        if (batch.stage == Stage.Bottled) revert InvalidStage();
+
+        // Tiến tuần tự từng giai đoạn: Harvested -> Fermenting -> Aging -> Bottled
+        Stage nextStage = Stage(uint8(batch.stage) + 1);
+        batch.stage = nextStage;
+
+        emit StageAdvanced(batchId, nextStage, msg.sender, uint64(block.timestamp));
+    }
+
+    /// @notice Registers bottle secret hashes for a bottled batch (FR-04).
+    /// @param batchId ID of the bottled batch.
+    /// @param codeHashes Array of keccak256 hashes of bottle secret codes.
+    function registerBottles(
+        uint256 batchId,
+        bytes32[] calldata codeHashes
+    ) external onlyExistingBatch(batchId) onlyBatchProducer(batchId) notRecalled(batchId) {
+        Batch storage batch = _batches[batchId];
+        if (batch.stage != Stage.Bottled) revert InvalidStage();
+
+        uint256 count = codeHashes.length;
+        if (count == 0) revert InvalidInput("codeHashes");
+        if (count > MAX_BOTTLES_PER_CALL) revert TooManyBottles();
+        if (uint256(batch.registeredBottles) + count > uint256(batch.totalBottles)) {
+            revert BottleCapExceeded();
+        }
+
+        uint256 firstBottleId = _bottleCount + 1;
+        for (uint256 i = 0; i < count; ++i) {
+            bytes32 codeHash = codeHashes[i];
+            if (codeHash == bytes32(0)) revert InvalidInput("codeHash");
+
+            uint256 bottleId = firstBottleId + i;
+            _bottles[bottleId] = Bottle({
+                batchId: batchId,
+                codeHash: codeHash,
+                status: BottleStatus.Active,
+                soldAt: 0,
+                soldBy: address(0)
+            });
+        }
+
+        _bottleCount += count;
+        batch.registeredBottles += uint32(count);
+
+        emit BottlesRegistered(batchId, firstBottleId, count, msg.sender);
+    }
+
+    /// @notice Returns full details of a batch (FR-10).
+    /// @param batchId ID of the batch.
+    /// @return Batch struct data.
+    function getBatch(
+        uint256 batchId
+    ) external view onlyExistingBatch(batchId) returns (Batch memory) {
+        return _batches[batchId];
+    }
+
+    /// @notice Returns full details of a bottle (FR-10).
+    /// @param bottleId ID of the bottle.
+    /// @return Bottle struct data.
+    function getBottle(
+        uint256 bottleId
+    ) external view onlyExistingBottle(bottleId) returns (Bottle memory) {
+        return _bottles[bottleId];
+    }
+
+    /// @notice Returns both bottle and batch details in a single RPC call (FR-10).
+    /// @param bottleId ID of the bottle.
+    /// @return bottle Bottle struct data.
+    /// @return batch Associated Batch struct data.
+    function getBottleReport(
+        uint256 bottleId
+    )
+        external
+        view
+        onlyExistingBottle(bottleId)
+        returns (Bottle memory bottle, Batch memory batch)
+    {
+        bottle = _bottles[bottleId];
+        batch = _batches[bottle.batchId];
+    }
+
+    /// @notice Verifies a bottle's authenticity against its secret code hash without revealing the secret on-chain (FR-11).
+    /// @param bottleId ID of the bottle to verify.
+    /// @param secret Plaintext secret code entered by the consumer.
+    /// @return Verification result enum value.
+    function verifyBottle(
+        uint256 bottleId,
+        string calldata secret
+    ) external view returns (VerifyResult) {
+        Bottle storage bottle = _bottles[bottleId];
+        if (bottle.batchId == 0) return VerifyResult.NotFound;
+        if (_batches[bottle.batchId].recalled) return VerifyResult.BatchRecalled;
+        if (keccak256(abi.encodePacked(secret)) != bottle.codeHash) {
+            return VerifyResult.CodeMismatch;
+        }
+        return VerifyResult.Authentic;
+    }
+
     // ===== MODULE: LOGISTICS & SALE (C) =====
 
     // ===== INTERNAL HELPERS =====

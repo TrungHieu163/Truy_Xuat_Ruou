@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ProducerPanel } from "../components/ProducerPanel";
 import { RoleBadge } from "../components/RoleBadge";
 import { useContract } from "../hooks/useContract";
 import { ROLE_LABELS, useRoles, type RoleKey } from "../hooks/useRoles";
@@ -22,6 +23,7 @@ export function Dashboard() {
   const {
     deployment,
     readContract,
+    writeContract,
     isLoading: isContractLoading,
     error: contractError,
     reload: reloadContract,
@@ -198,8 +200,20 @@ export function Dashboard() {
             role="tabpanel"
             className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"
           >
-            <h2 className="text-lg font-bold text-wine-950">{ROLE_LABELS[activeTab]}</h2>
-            <p className="mt-2 text-sm text-stone-600">{ROLE_PANEL_DESCRIPTIONS[activeTab]}</p>
+            {activeTab === "producer" ? (
+              <ProducerPanel
+                account={account}
+                readContract={readContract}
+                writeContract={writeContract}
+                abi={deployment.abi}
+                deploymentBlock={deployment.deploymentBlock}
+              />
+            ) : (
+              <>
+                <h2 className="text-lg font-bold text-wine-950">{ROLE_LABELS[activeTab]}</h2>
+                <p className="mt-2 text-sm text-stone-600">{ROLE_PANEL_DESCRIPTIONS[activeTab]}</p>
+              </>
+            )}
           </div>
         </section>
       )}

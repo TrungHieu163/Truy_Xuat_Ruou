@@ -51,7 +51,7 @@ Nguyên tắc:
 | Giao diện | Tailwind CSS, không dùng thư viện component | UI đồng nhất giữa 3 người, ít phụ thuộc | `tailwindcss 4.3.5`, `@tailwindcss/vite 4.3.5` |
 | Tương tác chain | **ethers v6** (nhánh 6.x) | API gọn, dễ học hơn lựa chọn thay thế | `ethers 6.17.0` |
 | Ví | MetaMask | Phổ biến nhất, đủ cho mạng local | — |
-| QR | `qrcode.react` để sinh; thư viện quét camera do `A` chọn ở T5.5 sau khi kiểm tra còn được bảo trì (không có thì chỉ nhập ID tay) | Thư viện quét hay bị bỏ rơi | `<điền>` |
+| QR | `qrcode.react` để sinh; thư viện quét camera do `A` chọn ở T5.5 sau khi kiểm tra còn được bảo trì (không có thì chỉ nhập ID tay) | Thư viện quét hay bị bỏ rơi | `qrcode.react 4.2.0`, `html5-qrcode 2.3.9` |
 | Lint/format | solhint, prettier (+ plugin Solidity), eslint | | `solhint 6.2.5`, `prettier 3.10.2`, `prettier-plugin-solidity 2.5.0`, `eslint 10.16.0` |
 | Quản lý gói | npm; hai `package.json` (gốc và `frontend/`) | Đơn giản, đồng nhất | — |
 | Dữ liệu off-chain | File JSON tĩnh trong `frontend/public/metadata/` | Không cần backend hay IPFS | — |

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "Maison Valmont Cuvee Heritage",
+  "vintage": 2020,
+  "grapeVarieties": ["Pinot Noir"],
+  "appellation": "Cote de Nuits AOC",
+  "country": "FR",
+  "abvPercent": 13.0,
+  "volumeMl": 750,
+  "tastingNotes": "Hương anh đào chín, hoa violet và gia vị nhẹ, cấu trúc tannin mượt.",
+  "images": [],
+  "producer": {
+    "name": "Maison Valmont Cellars (Mẫu)",
+    "website": "https://example.com"
+  }
+}

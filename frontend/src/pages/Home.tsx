@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { QRScanner } from "../components/QRScanner";
 
 export function Home() {
   const [bottleId, setBottleId] = useState("");
@@ -18,12 +19,12 @@ export function Home() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-8 py-6">
+    <div className="mx-auto max-w-2xl space-y-6 py-4 sm:space-y-8 sm:py-6">
       <section className="space-y-3 text-center">
         <span className="inline-block rounded-full bg-wine-100 px-3 py-1 text-xs font-semibold text-wine-900">
           Blockchain Traceability
         </span>
-        <h1 className="text-3xl font-bold tracking-tight text-wine-950 sm:text-4xl">
+        <h1 className="text-2xl font-bold tracking-tight text-wine-950 sm:text-4xl">
           Truy xuất nguồn gốc &amp; xác thực rượu vang cao cấp
         </h1>
         <p className="text-sm text-stone-600 sm:text-base">
@@ -32,7 +33,7 @@ export function Home() {
         </p>
       </section>
 
-      <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+      <section className="space-y-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="bottle-id" className="block text-sm font-medium text-stone-800">
@@ -49,11 +50,11 @@ export function Home() {
                   if (inputError) setInputError(null);
                 }}
                 placeholder="Ví dụ: 1"
-                className="flex-1 rounded-lg border border-stone-300 px-3.5 py-2 text-sm text-stone-900 focus:border-wine-800 focus:outline-none focus:ring-2 focus:ring-wine-100"
+                className="flex-1 rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm text-stone-900 focus:border-wine-800 focus:outline-none focus:ring-2 focus:ring-wine-100"
               />
               <button
                 type="submit"
-                className="cursor-pointer rounded-lg bg-wine-800 px-5 py-2 text-sm font-semibold text-white transition hover:bg-wine-700"
+                className="cursor-pointer rounded-lg bg-wine-800 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-wine-700"
               >
                 Tra cứu chai
               </button>
@@ -62,9 +63,14 @@ export function Home() {
           </div>
         </form>
 
-        <div className="mt-6 border-t border-stone-100 pt-4 text-xs text-stone-500">
-          Tính năng quét mã QR bằng camera sẽ được bổ sung ở bước tiếp theo (T5.5). Hiện tại bạn có
-          thể nhập trực tiếp ID chai để kiểm tra.
+        <div className="space-y-3 border-t border-stone-100 pt-5">
+          <div>
+            <h2 className="text-sm font-semibold text-stone-800">Quét mã QR trên nhãn chai</h2>
+            <p className="mt-0.5 text-xs text-stone-500">
+              Mã QR chứa đường dẫn tra cứu công khai; mã bí mật được in riêng dưới lớp tem cào.
+            </p>
+          </div>
+          <QRScanner onBottleDetected={(detectedId) => navigate(`/verify/${detectedId}`)} />
         </div>
       </section>
     </div>
