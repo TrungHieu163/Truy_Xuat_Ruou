@@ -33,7 +33,7 @@
 Luôn dùng `npm ci` ở cả thư mục gốc và `frontend/` để cài đúng phiên bản đã ghim trong `package-lock.json`:
 
 ```bash
-git clone <url-repo>
+git clone <https://github.com/TrungHieu163/Truy_Xuat_Ruou.git>
 cd TruyXuatRuou
 
 # 1. Cài phụ thuộc cho Hardhat / Smart Contract
