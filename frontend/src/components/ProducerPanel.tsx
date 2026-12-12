@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
-import { keccak256, ZeroAddress, type Contract, type InterfaceAbi } from "ethers";
+import { isAddress, keccak256, ZeroAddress, type Contract, type InterfaceAbi } from "ethers";
 import { Link } from "react-router-dom";
+import { AddressText } from "./AddressText";
 import { QRCard } from "./QRCard";
 import { StageStepper } from "./StageStepper";
 import { TxButton } from "./TxButton";
 import { formatShortAddress } from "../lib/chain";
 import { formatAbv, formatDateTime } from "../lib/format";
+import { getUtf8ByteLength } from "../lib/traceability";
 
 interface ProducerPanelProps {
   account: string;
@@ -110,6 +112,9 @@ export function ProducerPanel({
   const [hashInputText, setHashInputText] = useState("");
   const [recallReasons, setRecallReasons] = useState<Record<number, string>>({});
   const [expandedQrBatch, setExpandedQrBatch] = useState<number | null>(null);
+  const [shipForms, setShipForms] = useState<
+    Record<number, { to: string; location: string; note: string }>
+  >({});
 
   const computeHashFromUri = useCallback(async (uri: string) => {
     if (!uri.trim()) return;
@@ -636,6 +641,120 @@ export function ProducerPanel({
                     sẽ khả dụng sau khi tích hợp module Logistics (T1.5).
                   </p>
                 )}
+
+                {/* FR-06: Gửi hàng / Hủy gửi khi Producer đang giữ lô đã đóng chai */}
+                {hasShipBatch &&
+                  isBottled &&
+                  !batch.recalled &&
+                  batch.custodian.toLowerCase() === account.toLowerCase() && (
+                    <details className="rounded-lg border border-stone-200 bg-stone-50/70 p-3">
+                      <summary className="cursor-pointer text-xs font-semibold text-wine-950">
+                        {inTransit
+                          ? "Quản lý vận chuyển (đang chờ bên nhận xác nhận)"
+                          : "Gửi lô hàng tới Nhà phân phối / Bán lẻ (FR-06)"}
+                      </summary>
+                      {inTransit ? (
+                        <div className="mt-3 space-y-2">
+                          <p className="text-xs text-stone-700">
+                            Đang gửi tới: <AddressText address={batch.pendingCustodian} />
+                          </p>
+                          <TxButton
+                            label="Hủy lệnh gửi hàng"
+                            pendingLabel="Đang hủy gửi..."
+                            variant="danger"
+                            disabled={!writeContract}
+                            abi={abi}
+                            onExecute={async () => {
+                              if (!writeContract) throw new Error("Chưa kết nối ví ghi.");
+                              return writeContract.cancelShipment(BigInt(batch.id));
+                            }}
+                            onSuccess={fetchProducerBatches}
+                          />
+                        </div>
+                      ) : (
+                        (() => {
+                          const ship = shipForms[batch.id] ?? { to: "", location: "", note: "" };
+                          const trimmedTo = ship.to.trim();
+                          const validTo =
+                            isAddress(trimmedTo) &&
+                            trimmedTo.toLowerCase() !== account.toLowerCase();
+                          const locBytes = getUtf8ByteLength(ship.location.trim());
+                          const noteBytes = getUtf8ByteLength(ship.note.trim());
+                          const canShip =
+                            Boolean(writeContract) &&
+                            validTo &&
+                            locBytes > 0 &&
+                            locBytes <= 128 &&
+                            noteBytes <= 128;
+
+                          return (
+                            <div className="mt-3 space-y-2.5">
+                              <div className="grid gap-2.5 sm:grid-cols-2">
+                                <input
+                                  type="text"
+                                  value={ship.to}
+                                  onChange={(e) =>
+                                    setShipForms((prev) => ({
+                                      ...prev,
+                                      [batch.id]: { ...ship, to: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="Địa chỉ ví nhận (0x...)"
+                                  className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-mono text-xs focus:border-wine-800 focus:outline-none"
+                                />
+                                <input
+                                  type="text"
+                                  value={ship.location}
+                                  onChange={(e) =>
+                                    setShipForms((prev) => ({
+                                      ...prev,
+                                      [batch.id]: { ...ship, location: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="Vị trí xuất kho *"
+                                  className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs focus:border-wine-800 focus:outline-none"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                value={ship.note}
+                                onChange={(e) =>
+                                  setShipForms((prev) => ({
+                                    ...prev,
+                                    [batch.id]: { ...ship, note: e.target.value },
+                                  }))
+                                }
+                                placeholder="Ghi chú vận chuyển (tùy chọn)"
+                                className="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs focus:border-wine-800 focus:outline-none"
+                              />
+                              <TxButton
+                                label="Gửi hàng (Ship)"
+                                pendingLabel="Đang gửi hàng..."
+                                disabled={!canShip}
+                                abi={abi}
+                                onExecute={async () => {
+                                  if (!writeContract) throw new Error("Chưa kết nối ví ghi.");
+                                  return writeContract.shipBatch(
+                                    BigInt(batch.id),
+                                    trimmedTo,
+                                    ship.location.trim(),
+                                    ship.note.trim(),
+                                  );
+                                }}
+                                onSuccess={async () => {
+                                  setShipForms((prev) => ({
+                                    ...prev,
+                                    [batch.id]: { to: "", location: "", note: "" },
+                                  }));
+                                  await fetchProducerBatches();
+                                }}
+                              />
+                            </div>
+                          );
+                        })()
+                      )}
+                    </details>
+                  )}
 
                 {/* Form dán danh sách hash đăng ký chai (FR-04) */}
                 {isRegisterOpen && canRegisterBottles && (

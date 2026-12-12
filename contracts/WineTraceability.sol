@@ -497,6 +497,137 @@ contract WineTraceability is AccessControl {
 
     // ===== MODULE: LOGISTICS & SALE (C) =====
 
+    /// @notice Initiates a two-step batch handover to a distributor or retailer (FR-06).
+    /// @param batchId ID of the bottled batch to ship.
+    /// @param to Address of the recipient (must hold DISTRIBUTOR_ROLE or RETAILER_ROLE).
+    /// @param location Current dispatch location.
+    /// @param note Optional shipment note.
+    function shipBatch(
+        uint256 batchId,
+        address to,
+        string calldata location,
+        string calldata note
+    )
+        external
+        onlyExistingBatch(batchId)
+        onlyBatchCustodian(batchId)
+        notRecalled(batchId)
+        notInTransit(batchId)
+    {
+        Batch storage batch = _batches[batchId];
+        if (batch.stage != Stage.Bottled) revert InvalidStage();
+        // Ngăn gửi cho chính mình, địa chỉ 0, hoặc địa chỉ không có vai trò phân phối/bán lẻ
+        if (
+            to == address(0) ||
+            to == msg.sender ||
+            (!hasRole(DISTRIBUTOR_ROLE, to) && !hasRole(RETAILER_ROLE, to))
+        ) {
+            revert InvalidRecipient();
+        }
+        _validateRequiredString(location, "location");
+        _validateOptionalString(note, "note");
+
+        batch.pendingCustodian = to;
+
+        emit ShipmentStarted(batchId, msg.sender, to, location, note, uint64(block.timestamp));
+    }
+
+    /// @notice Cancels an active pending shipment before the recipient confirms receipt (FR-06).
+    /// @param batchId ID of the batch currently in transit.
+    function cancelShipment(
+        uint256 batchId
+    )
+        external
+        onlyExistingBatch(batchId)
+        onlyBatchCustodian(batchId)
+        notRecalled(batchId)
+        inTransit(batchId)
+    {
+        _batches[batchId].pendingCustodian = address(0);
+
+        emit ShipmentCancelled(batchId, msg.sender, uint64(block.timestamp));
+    }
+
+    /// @notice Confirms receipt of an in-transit batch and transfers custody to the recipient (FR-06).
+    /// @param batchId ID of the batch being received.
+    /// @param location Receiving location.
+    function receiveBatch(
+        uint256 batchId,
+        string calldata location
+    )
+        external
+        onlyExistingBatch(batchId)
+        inTransit(batchId)
+        onlyPendingCustodian(batchId)
+        notRecalled(batchId)
+    {
+        _validateRequiredString(location, "location");
+
+        Batch storage batch = _batches[batchId];
+        address previousCustodian = batch.custodian;
+        // Chỉ đổi custodian khi bên nhận chủ động xác nhận để tránh gửi nhầm địa chỉ
+        batch.custodian = msg.sender;
+        batch.pendingCustodian = address(0);
+
+        emit ShipmentReceived(
+            batchId,
+            previousCustodian,
+            msg.sender,
+            location,
+            uint64(block.timestamp)
+        );
+    }
+
+    /// @notice Logs storage or transit environmental conditions without mutating storage (FR-07).
+    /// @param batchId ID of the batch.
+    /// @param temperatureDeciC Temperature in tenths of a degree Celsius (125 = 12.5 C, may be negative).
+    /// @param humidityPercent Relative humidity percentage (0..100).
+    /// @param location Location where the measurement was recorded.
+    /// @param note Optional observation note.
+    function recordCondition(
+        uint256 batchId,
+        int16 temperatureDeciC,
+        uint16 humidityPercent,
+        string calldata location,
+        string calldata note
+    ) external onlyExistingBatch(batchId) onlyBatchCustodian(batchId) notRecalled(batchId) {
+        if (humidityPercent > 100) revert InvalidInput("humidityPercent");
+        _validateRequiredString(location, "location");
+        _validateOptionalString(note, "note");
+
+        // Chỉ phát event để tiết kiệm gas thay vì lưu mảng lịch sử điều kiện trong storage
+        emit ConditionRecorded(
+            batchId,
+            msg.sender,
+            temperatureDeciC,
+            humidityPercent,
+            location,
+            note,
+            uint64(block.timestamp)
+        );
+    }
+
+    /// @notice Marks an active bottle as sold by the retailer currently holding its batch (FR-08).
+    /// @param bottleId ID of the bottle to mark as sold.
+    function markBottleSold(
+        uint256 bottleId
+    ) external onlyExistingBottle(bottleId) onlyRole(RETAILER_ROLE) {
+        Bottle storage bottle = _bottles[bottleId];
+        uint256 batchId = bottle.batchId;
+
+        if (msg.sender != _batches[batchId].custodian) revert NotBatchCustodian();
+        if (_batches[batchId].recalled) revert BatchRecalledError();
+        if (_batches[batchId].pendingCustodian != address(0)) revert BatchInTransit();
+        if (bottle.status != BottleStatus.Active) revert BottleNotActive();
+
+        uint64 soldAt = uint64(block.timestamp);
+        bottle.status = BottleStatus.Sold;
+        bottle.soldAt = soldAt;
+        bottle.soldBy = msg.sender;
+
+        emit BottleSold(batchId, bottleId, msg.sender, soldAt);
+    }
+
     // ===== INTERNAL HELPERS =====
     /// @dev Kiểm tra chuỗi bắt buộc không rỗng và không vượt quá MAX_STRING_BYTES.
     function _validateRequiredString(string calldata value, string memory field) internal pure {

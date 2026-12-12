@@ -79,13 +79,17 @@
 
 ## 5. Mẫu mô tả kết quả kiểm thử (điền số thật)
 
+Đo bằng lệnh `npx hardhat test --gas-stats --coverage` (với `solc 0.8.28`, `optimizer.enabled = true`, `runs = 200`):
+
 | Chỉ tiêu | Kết quả |
 |----------|---------|
-| Số test contract | `<điền>` |
-| Coverage dòng / nhánh | `<điền>` |
-| Gas `registerBatch` | `<điền>` |
-| Gas `registerBottles` (100 chai) | `<điền>` |
-| Gas `shipBatch` + `receiveBatch` | `<điền>` |
-| Gas `markBottleSold` | `<điền>` |
+| Số test contract | `37 passing` (Mocha) |
+| Coverage dòng / câu lệnh | `100.00%` Line / `100.00%` Statement (0 dòng chưa phủ; Hardhat 3 `--coverage` xuất Line % và Statement %) |
+| Kích thước bytecode & Deploy | `22,768` bytes • Deploy: `5,013,446` gas |
+| Gas `registerBatch` | Min `272,539` • Avg `289,126` • Median `289,639` • Max `380,938` |
+| Gas `registerBottles` (100 chai) | Max `4,948,866` (Min `113,920` • Avg `621,386` • Median `211,588`) |
+| Gas `shipBatch` + `receiveBatch` | `shipBatch` Avg `47,857` (`46,269`–`52,023`) + `receiveBatch` Avg `44,870` (`44,557`–`47,227`) ≈ `92,727` gas |
+| Gas `recordCondition` / `cancelShipment` | `recordCondition` Avg `40,893` (`39,965`–`45,624`) • `cancelShipment` `37,968` |
+| Gas `markBottleSold` | `61,028` gas |
 
 > Chỉ ghi số đo được từ lần chạy thật. Không ước lượng hay bịa số.
