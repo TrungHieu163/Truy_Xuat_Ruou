@@ -74,6 +74,24 @@ async function batchBottledFixture() {
   };
 }
 
+async function batchAtRetailerFixture() {
+  const base = await batchBottledFixture();
+  const { contract, producer, distributor, retailer, batchId } = base;
+
+  await contract
+    .connect(producer)
+    .shipBatch(batchId, distributor.address, "Bordeaux Cellar", "Pallet #1");
+  await contract.connect(distributor).receiveBatch(batchId, "Ho Chi Minh Hub");
+  await contract
+    .connect(distributor)
+    .shipBatch(batchId, retailer.address, "Ho Chi Minh Hub", "Cold truck");
+  await contract
+    .connect(retailer)
+    .receiveBatch(batchId, "District 1 Wine Boutique");
+
+  return base;
+}
+
 describe("WineTraceability — Module B (Access, Certification, Recall, Views)", function () {
   describe("Deployment & Constructor", function () {
     it("should grant DEFAULT_ADMIN_ROLE to admin and initialize counters to 0", async function () {
@@ -958,5 +976,867 @@ describe("WineTraceability — Module A (Production, Query & Verification)", fun
         await contract.connect(stranger).verifyBottle(1n, "wrong-code"),
       ).to.equal(2n);
     });
+  });
+});
+
+describe("WineTraceability — Module C (Logistics, Condition & Sale)", function () {
+  describe("FR-06: Two-step handover (shipBatch, cancelShipment, receiveBatch)", function () {
+    it("should ship from producer to distributor and transfer custody upon receiveBatch", async function () {
+      const { contract, producer, distributor, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+
+      const shipTx = await contract
+        .connect(producer)
+        .shipBatch(
+          batchId,
+          distributor.address,
+          "Bordeaux Warehouse",
+          "Sealed",
+        );
+      const shipReceipt = await shipTx.wait();
+      const shipBlock = await ethers.provider.getBlock(
+        shipReceipt!.blockNumber,
+      );
+
+      await expect(shipTx)
+        .to.emit(contract, "ShipmentStarted")
+        .withArgs(
+          batchId,
+          producer.address,
+          distributor.address,
+          "Bordeaux Warehouse",
+          "Sealed",
+          BigInt(shipBlock!.timestamp),
+        );
+
+      // Custodian chưa đổi cho tới khi bên nhận xác nhận
+      const inTransitBatch = await contract.getBatch(batchId);
+      expect(inTransitBatch.custodian).to.equal(producer.address);
+      expect(inTransitBatch.pendingCustodian).to.equal(distributor.address);
+
+      const receiveTx = await contract
+        .connect(distributor)
+        .receiveBatch(batchId, "Saigon Cold Hub");
+      const receiveReceipt = await receiveTx.wait();
+      const receiveBlock = await ethers.provider.getBlock(
+        receiveReceipt!.blockNumber,
+      );
+
+      await expect(receiveTx)
+        .to.emit(contract, "ShipmentReceived")
+        .withArgs(
+          batchId,
+          producer.address,
+          distributor.address,
+          "Saigon Cold Hub",
+          BigInt(receiveBlock!.timestamp),
+        );
+
+      const receivedBatch = await contract.getBatch(batchId);
+      expect(receivedBatch.custodian).to.equal(distributor.address);
+      expect(receivedBatch.pendingCustodian).to.equal(ethers.ZeroAddress);
+    });
+
+    it("should complete full chain producer -> distributor -> retailer and also direct producer -> retailer", async function () {
+      const { contract, producer, distributor, retailer, batchId } =
+        await networkHelpers.loadFixture(batchAtRetailerFixture);
+
+      const batchAtRetailer = await contract.getBatch(batchId);
+      expect(batchAtRetailer.custodian).to.equal(retailer.address);
+      expect(batchAtRetailer.pendingCustodian).to.equal(ethers.ZeroAddress);
+
+      // Tạo lô thứ 2 gửi thẳng từ producer sang retailer (bỏ qua note)
+      await contract.connect(producer).registerBatch(createDefaultBatchInput());
+      await contract.connect(producer).advanceStage(2n);
+      await contract.connect(producer).advanceStage(2n);
+      await contract.connect(producer).advanceStage(2n);
+
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(2n, retailer.address, "Estate Cellar", ""),
+      ).to.emit(contract, "ShipmentStarted");
+      await expect(
+        contract.connect(retailer).receiveBatch(2n, "Flagship Store"),
+      ).to.emit(contract, "ShipmentReceived");
+
+      expect((await contract.getBatch(2n)).custodian).to.equal(
+        retailer.address,
+      );
+      void distributor;
+    });
+
+    it("should allow custodian to cancel pending shipment and re-ship", async function () {
+      const { contract, producer, distributor, retailer, stranger, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+
+      await expect(contract.connect(producer).cancelShipment(99n))
+        .to.be.revertedWithCustomError(contract, "BatchNotFound")
+        .withArgs(99n);
+
+      await expect(
+        contract.connect(producer).cancelShipment(batchId),
+      ).to.be.revertedWithCustomError(contract, "NotInTransit");
+
+      await contract
+        .connect(producer)
+        .shipBatch(batchId, distributor.address, "Origin", "First try");
+
+      // Pending custodian và stranger không thể tự hủy chuyến hàng
+      await expect(
+        contract.connect(distributor).cancelShipment(batchId),
+      ).to.be.revertedWithCustomError(contract, "NotBatchCustodian");
+      await expect(
+        contract.connect(stranger).cancelShipment(batchId),
+      ).to.be.revertedWithCustomError(contract, "NotBatchCustodian");
+
+      const cancelTx = await contract.connect(producer).cancelShipment(batchId);
+      const cancelReceipt = await cancelTx.wait();
+      const cancelBlock = await ethers.provider.getBlock(
+        cancelReceipt!.blockNumber,
+      );
+
+      await expect(cancelTx)
+        .to.emit(contract, "ShipmentCancelled")
+        .withArgs(batchId, producer.address, BigInt(cancelBlock!.timestamp));
+
+      const afterCancel = await contract.getBatch(batchId);
+      expect(afterCancel.custodian).to.equal(producer.address);
+      expect(afterCancel.pendingCustodian).to.equal(ethers.ZeroAddress);
+
+      // Gửi lại cho retailer sau khi hủy thành công
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, retailer.address, "Origin", "Re-routed"),
+      ).to.emit(contract, "ShipmentStarted");
+    });
+
+    it("should reject invalid shipBatch preconditions and inputs", async function () {
+      const {
+        contract,
+        admin,
+        producer,
+        certifier,
+        distributor,
+        retailer,
+        stranger,
+        roles,
+        batchId,
+      } = await networkHelpers.loadFixture(batchBottledFixture);
+
+      // Batch không tồn tại
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(999n, distributor.address, "Loc", "Note"),
+      )
+        .to.be.revertedWithCustomError(contract, "BatchNotFound")
+        .withArgs(999n);
+
+      // Chưa Bottled (Harvested / Fermenting / Aging)
+      await contract.connect(producer).registerBatch(createDefaultBatchInput());
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(2n, distributor.address, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "InvalidStage");
+
+      await contract.connect(producer).advanceStage(2n); // Fermenting
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(2n, distributor.address, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "InvalidStage");
+
+      await contract.connect(producer).advanceStage(2n); // Aging
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(2n, distributor.address, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "InvalidStage");
+
+      // Không phải custodian
+      await expect(
+        contract
+          .connect(stranger)
+          .shipBatch(batchId, distributor.address, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "NotBatchCustodian");
+
+      // Người nhận không hợp lệ: ZeroAddress, không có role, certifier, chính mình
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, ethers.ZeroAddress, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "InvalidRecipient");
+
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, stranger.address, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "InvalidRecipient");
+
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, certifier.address, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "InvalidRecipient");
+
+      await contract
+        .connect(admin)
+        .grantRole(roles.DISTRIBUTOR_ROLE, producer.address);
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, producer.address, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "InvalidRecipient");
+
+      // Chuỗi location / note không hợp lệ
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, distributor.address, "", "Note"),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("location");
+
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, distributor.address, "L".repeat(129), "Note"),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("location");
+
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, distributor.address, "Loc", "N".repeat(129)),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("note");
+
+      // Đang vận chuyển thì không thể ship tiếp
+      await contract
+        .connect(producer)
+        .shipBatch(batchId, distributor.address, "Loc", "Note");
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, retailer.address, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "BatchInTransit");
+
+      // Recall chặn shipBatch và cancelShipment
+      await contract.connect(admin).recallBatch(batchId, "Transit recall");
+      await expect(
+        contract.connect(producer).cancelShipment(batchId),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+      await expect(
+        contract
+          .connect(producer)
+          .shipBatch(batchId, retailer.address, "Loc", "Note"),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    });
+
+    it("should reject invalid receiveBatch preconditions and inputs", async function () {
+      const { contract, admin, producer, distributor, stranger, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+
+      await expect(contract.connect(distributor).receiveBatch(999n, "Hub"))
+        .to.be.revertedWithCustomError(contract, "BatchNotFound")
+        .withArgs(999n);
+
+      // Chưa có chuyến gửi đang chờ
+      await expect(
+        contract.connect(distributor).receiveBatch(batchId, "Hub"),
+      ).to.be.revertedWithCustomError(contract, "NotInTransit");
+
+      await contract
+        .connect(producer)
+        .shipBatch(batchId, distributor.address, "Origin", "Sent");
+
+      // Người lạ hoặc custodian hiện tại không thể nhận thay pendingCustodian
+      await expect(
+        contract.connect(stranger).receiveBatch(batchId, "Hub"),
+      ).to.be.revertedWithCustomError(contract, "NotPendingCustodian");
+      await expect(
+        contract.connect(producer).receiveBatch(batchId, "Hub"),
+      ).to.be.revertedWithCustomError(contract, "NotPendingCustodian");
+
+      // Location rỗng hoặc quá dài
+      await expect(contract.connect(distributor).receiveBatch(batchId, ""))
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("location");
+      await expect(
+        contract.connect(distributor).receiveBatch(batchId, "H".repeat(129)),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("location");
+
+      // Lô bị recall khi đang vận chuyển thì không nhận được nữa
+      await contract.connect(admin).recallBatch(batchId, "Damaged crate");
+      await expect(
+        contract.connect(distributor).receiveBatch(batchId, "Hub"),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    });
+  });
+
+  describe("FR-07: recordCondition", function () {
+    it("should allow custodian to log positive and negative temperatures without mutating batch storage", async function () {
+      const { contract, producer, distributor, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+
+      await contract
+        .connect(producer)
+        .shipBatch(batchId, distributor.address, "Origin", "");
+      await contract.connect(distributor).receiveBatch(batchId, "Cold Hub");
+
+      const batchBefore = await contract.getBatch(batchId);
+
+      // Nhiệt độ dương 13.5 C (135), độ ẩm 70%
+      const tx1 = await contract
+        .connect(distributor)
+        .recordCondition(batchId, 135, 70, "Cold Room A", "Stable");
+      const receipt1 = await tx1.wait();
+      const block1 = await ethers.provider.getBlock(receipt1!.blockNumber);
+
+      await expect(tx1)
+        .to.emit(contract, "ConditionRecorded")
+        .withArgs(
+          batchId,
+          distributor.address,
+          135n,
+          70n,
+          "Cold Room A",
+          "Stable",
+          BigInt(block1!.timestamp),
+        );
+
+      // Nhiệt độ âm -5.0 C (-50), độ ẩm biên 0 và 100, note rỗng
+      await expect(
+        contract
+          .connect(distributor)
+          .recordCondition(batchId, -50, 0, "Freezer Alert", ""),
+      ).to.emit(contract, "ConditionRecorded");
+
+      await expect(
+        contract
+          .connect(distributor)
+          .recordCondition(batchId, 120, 100, "Humid Cellar", "Max humidity"),
+      ).to.emit(contract, "ConditionRecorded");
+
+      // Trạng thái storage của Batch hoàn toàn không đổi
+      const batchAfter = await contract.getBatch(batchId);
+      expect(batchAfter).to.deep.equal(batchBefore);
+    });
+
+    it("should reject non-custodian, invalid humidity/strings, missing batch, and recalled batch", async function () {
+      const { contract, admin, producer, distributor, stranger, batchId } =
+        await networkHelpers.loadFixture(batchBottledFixture);
+
+      await expect(
+        contract
+          .connect(producer)
+          .recordCondition(999n, 120, 65, "Cellar", "Ok"),
+      )
+        .to.be.revertedWithCustomError(contract, "BatchNotFound")
+        .withArgs(999n);
+
+      // Khi đang vận chuyển, pendingCustodian chưa giữ hàng nên không ghi được; custodian cũ vẫn ghi được
+      await contract
+        .connect(producer)
+        .shipBatch(batchId, distributor.address, "Origin", "Transit");
+      await expect(
+        contract
+          .connect(distributor)
+          .recordCondition(batchId, 120, 65, "Truck", "Not received yet"),
+      ).to.be.revertedWithCustomError(contract, "NotBatchCustodian");
+      await expect(
+        contract
+          .connect(producer)
+          .recordCondition(batchId, 120, 65, "Loading Dock", "Before handover"),
+      ).to.emit(contract, "ConditionRecorded");
+
+      await contract.connect(distributor).receiveBatch(batchId, "Hub");
+      await expect(
+        contract
+          .connect(producer)
+          .recordCondition(batchId, 120, 65, "Old Cellar", "No longer owner"),
+      ).to.be.revertedWithCustomError(contract, "NotBatchCustodian");
+      await expect(
+        contract
+          .connect(stranger)
+          .recordCondition(batchId, 120, 65, "Hub", "Stranger"),
+      ).to.be.revertedWithCustomError(contract, "NotBatchCustodian");
+
+      await expect(
+        contract
+          .connect(distributor)
+          .recordCondition(batchId, 120, 101, "Hub", "Too humid"),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("humidityPercent");
+
+      await expect(
+        contract.connect(distributor).recordCondition(batchId, 120, 60, "", ""),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("location");
+
+      await expect(
+        contract
+          .connect(distributor)
+          .recordCondition(batchId, 120, 60, "L".repeat(129), ""),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("location");
+
+      await expect(
+        contract
+          .connect(distributor)
+          .recordCondition(batchId, 120, 60, "Hub", "N".repeat(129)),
+      )
+        .to.be.revertedWithCustomError(contract, "InvalidInput")
+        .withArgs("note");
+
+      await contract.connect(admin).recallBatch(batchId, "Spoiled");
+      await expect(
+        contract
+          .connect(distributor)
+          .recordCondition(batchId, 120, 60, "Hub", "After recall"),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    });
+  });
+
+  describe("FR-08: markBottleSold", function () {
+    it("should allow holding retailer to mark active bottle sold and reject double sale", async function () {
+      const { contract, retailer, batchId } = await networkHelpers.loadFixture(
+        batchAtRetailerFixture,
+      );
+
+      const tx = await contract.connect(retailer).markBottleSold(1n);
+      const receipt = await tx.wait();
+      const block = await ethers.provider.getBlock(receipt!.blockNumber);
+
+      await expect(tx)
+        .to.emit(contract, "BottleSold")
+        .withArgs(batchId, 1n, retailer.address, BigInt(block!.timestamp));
+
+      const bottle = await contract.getBottle(1n);
+      expect(bottle.status).to.equal(1n); // Sold
+      expect(bottle.soldAt).to.equal(BigInt(block!.timestamp));
+      expect(bottle.soldBy).to.equal(retailer.address);
+
+      // Bán lần 2 -> từ chối
+      await expect(
+        contract.connect(retailer).markBottleSold(1n),
+      ).to.be.revertedWithCustomError(contract, "BottleNotActive");
+    });
+
+    it("should reject missing bottle, non-retailer custodian, non-custodian retailer, revoked retailer, in-transit, and recalled batch", async function () {
+      const {
+        contract,
+        admin,
+        producer,
+        distributor,
+        retailer,
+        consumer,
+        stranger,
+        roles,
+        batchId,
+      } = await networkHelpers.loadFixture(batchBottledFixture);
+
+      // Chai không tồn tại
+      await expect(contract.connect(retailer).markBottleSold(999n))
+        .to.be.revertedWithCustomError(contract, "BottleNotFound")
+        .withArgs(999n);
+
+      // Khi producer hoặc distributor đang giữ lô -> không có RETAILER_ROLE -> từ chối
+      await expect(contract.connect(producer).markBottleSold(1n))
+        .to.be.revertedWithCustomError(
+          contract,
+          "AccessControlUnauthorizedAccount",
+        )
+        .withArgs(producer.address, roles.RETAILER_ROLE);
+
+      await expect(contract.connect(stranger).markBottleSold(1n))
+        .to.be.revertedWithCustomError(
+          contract,
+          "AccessControlUnauthorizedAccount",
+        )
+        .withArgs(stranger.address, roles.RETAILER_ROLE);
+
+      await contract
+        .connect(producer)
+        .shipBatch(batchId, distributor.address, "Origin", "");
+      await contract.connect(distributor).receiveBatch(batchId, "Hub");
+
+      await expect(contract.connect(distributor).markBottleSold(1n))
+        .to.be.revertedWithCustomError(
+          contract,
+          "AccessControlUnauthorizedAccount",
+        )
+        .withArgs(distributor.address, roles.RETAILER_ROLE);
+
+      // Retailer khác không phải custodian của lô
+      await expect(
+        contract.connect(retailer).markBottleSold(1n),
+      ).to.be.revertedWithCustomError(contract, "NotBatchCustodian");
+
+      // Giao cho retailer
+      await contract
+        .connect(distributor)
+        .shipBatch(batchId, retailer.address, "Hub", "");
+      await contract.connect(retailer).receiveBatch(batchId, "Boutique");
+
+      // Cấp thêm RETAILER_ROLE cho consumer để kiểm tra retailer khác không giữ lô
+      await contract
+        .connect(admin)
+        .grantRole(roles.RETAILER_ROLE, consumer.address);
+      await expect(
+        contract.connect(consumer).markBottleSold(1n),
+      ).to.be.revertedWithCustomError(contract, "NotBatchCustodian");
+
+      // Đang vận chuyển sang retailer khác -> BatchInTransit
+      await contract
+        .connect(retailer)
+        .shipBatch(batchId, consumer.address, "Boutique", "Transfer");
+      await expect(
+        contract.connect(retailer).markBottleSold(1n),
+      ).to.be.revertedWithCustomError(contract, "BatchInTransit");
+      await contract.connect(retailer).cancelShipment(batchId);
+
+      // Lô bị recall -> BatchRecalledError
+      await contract.connect(admin).recallBatch(batchId, "Safety notice");
+      await expect(
+        contract.connect(retailer).markBottleSold(1n),
+      ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+
+      // Thu hồi RETAILER_ROLE của chính custodian -> bị chặn bởi AccessControl
+      await contract
+        .connect(admin)
+        .revokeRole(roles.RETAILER_ROLE, retailer.address);
+      await expect(contract.connect(retailer).markBottleSold(1n))
+        .to.be.revertedWithCustomError(
+          contract,
+          "AccessControlUnauthorizedAccount",
+        )
+        .withArgs(retailer.address, roles.RETAILER_ROLE);
+    });
+  });
+});
+
+describe("WineTraceability — Invariants, Boundaries & End-to-End", function () {
+  it("Invariant 1, 2, 3 & 4: stage monotonic, bottle cap enforced, bottles only at Bottled, custody only changes via ship->receive", async function () {
+    const { contract, producer, distributor, batchId } =
+      await networkHelpers.loadFixture(batchBottledFixture);
+
+    // Invariant 1 & boundary: khi đã Bottled và đang vận chuyển, advanceStage bị chặn bởi BatchInTransit
+    await contract
+      .connect(producer)
+      .shipBatch(batchId, distributor.address, "Cellar", "Transit");
+    await expect(
+      contract.connect(producer).advanceStage(batchId),
+    ).to.be.revertedWithCustomError(contract, "BatchInTransit");
+
+    // Invariant 4: trong khi pending, custodian vẫn là producer; hủy vẫn giữ producer; chỉ receiveBatch mới đổi
+    expect((await contract.getBatch(batchId)).custodian).to.equal(
+      producer.address,
+    );
+    await contract.connect(producer).cancelShipment(batchId);
+    expect((await contract.getBatch(batchId)).custodian).to.equal(
+      producer.address,
+    );
+
+    // Invariant 2 & boundary: đăng ký đủ 5/5 chai (lô mặc định có totalBottles = 5, fixture đã đăng ký 3)
+    await contract
+      .connect(producer)
+      .registerBottles(batchId, [hashSecret("s4"), hashSecret("s5")]);
+    const batch = await contract.getBatch(batchId);
+    expect(batch.registeredBottles).to.equal(batch.totalBottles);
+    await expect(
+      contract.connect(producer).registerBottles(batchId, [hashSecret("s6")]),
+    ).to.be.revertedWithCustomError(contract, "BottleCapExceeded");
+
+    // Invariant 3: lô mới ở Harvested không thể đăng ký chai
+    await contract.connect(producer).registerBatch(createDefaultBatchInput());
+    await expect(
+      contract.connect(producer).registerBottles(2n, [hashSecret("early")]),
+    ).to.be.revertedWithCustomError(contract, "InvalidStage");
+  });
+
+  it("Invariant 5, 6, 7 & 8: recalled batch blocks all transitions, sold bottle stays sold, events preserved, no plaintext secret", async function () {
+    const {
+      contract,
+      admin,
+      producer,
+      certifier,
+      distributor,
+      retailer,
+      batchId,
+      secrets,
+    } = await networkHelpers.loadFixture(batchAtRetailerFixture);
+
+    await contract
+      .connect(certifier)
+      .issueCertification(
+        batchId,
+        "Organic",
+        ethers.keccak256(ethers.toUtf8Bytes("doc")),
+        0n,
+      );
+    await contract.connect(retailer).markBottleSold(1n);
+
+    // Invariant 8: on-chain chỉ lưu codeHash, không lưu chuỗi mã bí mật rõ
+    const bottle1 = await contract.getBottle(1n);
+    expect(bottle1.codeHash).to.equal(hashSecret(secrets[0]));
+    expect(bottle1.codeHash).to.not.equal(
+      ethers.hexlify(ethers.toUtf8Bytes(secrets[0])).padEnd(66, "0"),
+    );
+
+    // Invariant 6: chai đã bán không bán lại được
+    await expect(
+      contract.connect(retailer).markBottleSold(1n),
+    ).to.be.revertedWithCustomError(contract, "BottleNotActive");
+
+    // Invariant 5: recall chặn toàn bộ hàm chuyển trạng thái của mọi vai trò (trừ revokeCertification và view)
+    await contract.connect(admin).recallBatch(batchId, "Quality recall");
+
+    await expect(
+      contract.connect(producer).advanceStage(batchId),
+    ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    await expect(
+      contract.connect(producer).registerBottles(batchId, [hashSecret("s4")]),
+    ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    await expect(
+      contract
+        .connect(certifier)
+        .issueCertification(
+          batchId,
+          "Late Cert",
+          ethers.keccak256(ethers.toUtf8Bytes("doc2")),
+          0n,
+        ),
+    ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    await expect(
+      contract
+        .connect(retailer)
+        .shipBatch(batchId, distributor.address, "Shop", "Return"),
+    ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    await expect(
+      contract
+        .connect(retailer)
+        .recordCondition(batchId, 120, 60, "Shop", "Log"),
+    ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    await expect(
+      contract.connect(retailer).markBottleSold(2n),
+    ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+    await expect(
+      contract.connect(admin).recallBatch(batchId, "Again"),
+    ).to.be.revertedWithCustomError(contract, "BatchRecalledError");
+
+    // revokeCertification vẫn được phép sau recall
+    await expect(
+      contract.connect(certifier).revokeCertification(batchId, 0n, "Recalled"),
+    ).to.emit(contract, "CertificationRevoked");
+
+    // Invariant 7: toàn bộ event trước và sau vẫn truy vấn được đầy đủ
+    const recallEvents = await contract.queryFilter(
+      contract.filters.BatchRecalled(batchId),
+    );
+    const soldEvents = await contract.queryFilter(
+      contract.filters.BottleSold(batchId),
+    );
+    expect(recallEvents.length).to.equal(1);
+    expect(soldEvents.length).to.equal(1);
+  });
+
+  it("Boundary: UTF-8 byte limits (128 valid, 129 rejected) across logistics and recall functions", async function () {
+    const { contract, admin, producer, distributor, batchId } =
+      await networkHelpers.loadFixture(batchBottledFixture);
+
+    // 64 ký tự 'á' = 128 byte UTF-8 (hợp lệ), 64 'á' + 'a' = 129 byte (từ chối)
+    const exact128BytesUtf8 = "á".repeat(64);
+    const over129BytesUtf8 = `${"á".repeat(64)}a`;
+    expect(Buffer.byteLength(exact128BytesUtf8, "utf8")).to.equal(128);
+    expect(Buffer.byteLength(over129BytesUtf8, "utf8")).to.equal(129);
+
+    await expect(
+      contract
+        .connect(producer)
+        .shipBatch(batchId, distributor.address, over129BytesUtf8, ""),
+    )
+      .to.be.revertedWithCustomError(contract, "InvalidInput")
+      .withArgs("location");
+
+    await expect(
+      contract
+        .connect(producer)
+        .shipBatch(
+          batchId,
+          distributor.address,
+          exact128BytesUtf8,
+          exact128BytesUtf8,
+        ),
+    ).to.emit(contract, "ShipmentStarted");
+
+    await expect(
+      contract.connect(distributor).receiveBatch(batchId, over129BytesUtf8),
+    )
+      .to.be.revertedWithCustomError(contract, "InvalidInput")
+      .withArgs("location");
+
+    await expect(
+      contract.connect(distributor).receiveBatch(batchId, exact128BytesUtf8),
+    ).to.emit(contract, "ShipmentReceived");
+
+    await expect(
+      contract
+        .connect(distributor)
+        .recordCondition(
+          batchId,
+          -32768,
+          0,
+          exact128BytesUtf8,
+          exact128BytesUtf8,
+        ),
+    ).to.emit(contract, "ConditionRecorded");
+
+    await expect(
+      contract
+        .connect(distributor)
+        .recordCondition(
+          batchId,
+          32767,
+          100,
+          exact128BytesUtf8,
+          over129BytesUtf8,
+        ),
+    )
+      .to.be.revertedWithCustomError(contract, "InvalidInput")
+      .withArgs("note");
+
+    await expect(
+      contract.connect(admin).recallBatch(batchId, exact128BytesUtf8),
+    ).to.emit(contract, "BatchRecalled");
+  });
+
+  it("End-to-end: full wine lifecycle from role grant to consumer verification and ordered event log", async function () {
+    const {
+      contract,
+      admin,
+      producer,
+      certifier,
+      distributor,
+      retailer,
+      consumer,
+      roles,
+    } = await networkHelpers.loadFixture(deployFixture);
+
+    // Xác nhận role đã cấp
+    expect(
+      await contract.hasRole(roles.PRODUCER_ROLE, producer.address),
+    ).to.equal(true);
+    expect(
+      await contract.hasRole(roles.CERTIFIER_ROLE, certifier.address),
+    ).to.equal(true);
+    expect(
+      await contract.hasRole(roles.DISTRIBUTOR_ROLE, distributor.address),
+    ).to.equal(true);
+    expect(
+      await contract.hasRole(roles.RETAILER_ROLE, retailer.address),
+    ).to.equal(true);
+    void admin;
+
+    // 1. Producer tạo lô & đi hết 4 giai đoạn
+    await contract.connect(producer).registerBatch(createDefaultBatchInput());
+    await contract.connect(producer).advanceStage(1n);
+    await contract.connect(producer).advanceStage(1n);
+    await contract.connect(producer).advanceStage(1n);
+
+    // 2. Producer đăng ký 3 chai
+    const e2eSecrets = [
+      "9f8e7d6c5b4a39281726354453627180",
+      "1a2b3c4d5e6f708192a3b4c5d6e7f809",
+      "00112233445566778899aabbccddeeff",
+    ];
+    await contract
+      .connect(producer)
+      .registerBottles(1n, e2eSecrets.map(hashSecret));
+
+    // 3. Certifier cấp chứng nhận
+    const certDocHash = ethers.keccak256(ethers.toUtf8Bytes("e2e-aoc-cert"));
+    await contract
+      .connect(certifier)
+      .issueCertification(1n, "Appellation Verified", certDocHash, 0n);
+
+    // 4. Producer -> Distributor -> ghi điều kiện -> Retailer -> ghi điều kiện
+    await contract
+      .connect(producer)
+      .shipBatch(1n, distributor.address, "Pauillac Estate", "Export Batch");
+    await contract
+      .connect(distributor)
+      .receiveBatch(1n, "Cat Lai Port Warehouse");
+    await contract
+      .connect(distributor)
+      .recordCondition(1n, 132, 68, "Cold Storage #2", "Nominal");
+
+    await contract
+      .connect(distributor)
+      .shipBatch(1n, retailer.address, "Cat Lai Port Warehouse", "Last mile");
+    await contract.connect(retailer).receiveBatch(1n, "Saigon Fine Wine Shop");
+    await contract
+      .connect(retailer)
+      .recordCondition(1n, 140, 65, "Retail Cellar", "Ready for sale");
+
+    // 5. Retailer đánh dấu bán chai #2
+    await contract.connect(retailer).markBottleSold(2n);
+
+    // 6. Consumer tra cứu và xác thực công khai (không cần role)
+    const [bottle2, batch1] = await contract
+      .connect(consumer)
+      .getBottleReport(2n);
+    expect(bottle2.status).to.equal(1n); // Sold
+    expect(bottle2.soldBy).to.equal(retailer.address);
+    expect(batch1.custodian).to.equal(retailer.address);
+    expect(await contract.isCertificationValid(1n, 0n)).to.equal(true);
+    expect(
+      await contract.connect(consumer).verifyBottle(2n, e2eSecrets[1]),
+    ).to.equal(3n); // Authentic
+    expect(
+      await contract.connect(consumer).verifyBottle(2n, "fake-secret"),
+    ).to.equal(1n); // CodeMismatch
+
+    // 7. Kiểm tra toàn bộ chuỗi event của contract theo đúng thứ tự block/logIndex
+    const allLogs = await ethers.provider.getLogs({
+      address: await contract.getAddress(),
+      fromBlock: 0,
+      toBlock: "latest",
+    });
+    const wineEventNames = allLogs
+      .map((log) => {
+        try {
+          return contract.interface.parseLog(log)?.name ?? "";
+        } catch {
+          return "";
+        }
+      })
+      .filter((name) => name !== "" && name !== "RoleGranted");
+
+    expect(wineEventNames).to.deep.equal([
+      "BatchRegistered",
+      "StageAdvanced",
+      "StageAdvanced",
+      "StageAdvanced",
+      "BottlesRegistered",
+      "CertificationIssued",
+      "ShipmentStarted",
+      "ShipmentReceived",
+      "ConditionRecorded",
+      "ShipmentStarted",
+      "ShipmentReceived",
+      "ConditionRecorded",
+      "BottleSold",
+    ]);
   });
 });

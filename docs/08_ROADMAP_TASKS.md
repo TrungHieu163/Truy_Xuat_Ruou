@@ -49,9 +49,9 @@ Quy ước ID: `T<pha>.<số>`; việc tách cho nhiều người có hậu tố
 - [ ] **T2.1** `B·1` Fixture dùng chung: `deployFixture`, `batchBottledFixture`, `batchAtRetailerFixture`.
 - [x] **T2.2** `B·4` Test FR-01, FR-05, FR-09.
 - [x] **T2.3** `A·5` Test FR-02, FR-03, FR-04, FR-10, FR-11.
-- [ ] **T2.4** `C·5` Test FR-06, FR-07, FR-08.
-- [ ] **T2.5** `C·2` Test bất biến, đường biên, kịch bản end-to-end.
-- [ ] **T2.6** `C·1` Báo cáo gas + coverage lưu vào phần báo cáo. *AC:* coverage ≥ 90%.
+- [x] **T2.4** `C·5` Test FR-06, FR-07, FR-08.
+- [x] **T2.5** `C·2` Test bất biến, đường biên, kịch bản end-to-end.
+- [x] **T2.6** `C·1` Báo cáo gas + coverage lưu vào phần báo cáo. *AC:* coverage ≥ 90%.
 
 ### Pha 3 — Triển khai & dữ liệu demo
 > `B` hoàn thành **T3.1 sớm** (ngay khi contract compile được) để frontend có `deployment.json`.
@@ -157,6 +157,7 @@ Chia theo **lát dọc**: mỗi người phụ trách một nhóm chức năng t
 
 | Ngày | Ai | Việc | Kết quả kiểm tra | Tồn đọng |
 |------|----|------|------------------|----------|
+| 2026-12-12 | C / AI | T2.4, T2.5, T2.6 | Bổ sung `batchAtRetailerFixture` và 13 test mới cho FR-06, FR-07, FR-08, 8 bất biến, giới hạn byte UTF-8 (128/129) và kịch bản E2E trong `test/WineTraceability.test.ts`; lưu bảng số liệu gas & coverage thật vào `docs/09_DEMO_AND_REPORT.md` mục 5; `npx hardhat test --gas-stats --coverage` (**37 passing**, Line/Statement coverage **100.00%**, bytecode `22768` bytes), `npm run typecheck`, `npx prettier --check --end-of-line auto .` đều qua sạch | Pha 3 (`T3.4`: `scripts/seed-demo.ts`), Pha 4 (`T4.6`), Pha 5 (`T5.3`, `T5.4`), Pha 6 (`T6.1c`, `T6.2c`, `T6.4`), Pha 7; `T2.1` của B có thể tick xong vì `batchAtRetailerFixture` đã hoàn thiện |
 | 2026-12-12 | C / AI | T1.5, T1.6a, T1.8c | Hoàn thành `shipBatch`, `cancelShipment`, `receiveBatch`, `recordCondition`, `markBottleSold` trong `MODULE: LOGISTICS & SALE (C)` và rà soát bảo mật Module B đạt `05_SECURITY_CHECKLIST.md`; bật `optimizer` (`runs: 200`) trong `hardhat.config.ts` do bytecode vượt 24576 bytes khi đủ 3 module; `npm run compile` (solc 0.8.28, 0 cảnh báo), `npm test` (24 passing), `npm run lint` (0 errors, 0 cảnh báo mới), `npm run typecheck` đều qua | Pha 2 (`T2.4`, `T2.5`, `T2.6`): test FR-06/07/08, bất biến, E2E, gas & coverage; Pha 3 (`T3.4`), Pha 4 (`T4.6`), Pha 5 (`T5.3`, `T5.4`), Pha 6 (`T6.1c`, `T6.2c`, `T6.4`), Pha 7 |
 | 2026-12-08 | B / AI | T1.8b, T2.1 (một phần), T2.2, T4.3, T4.5, T5.6, T6.2b | Rà soát bảo mật Module A đạt `05_SECURITY_CHECKLIST.md`; `npx hardhat test` (24 passing), `npm run format:check`, `npm run typecheck`, `npm --prefix frontend run typecheck`, `lint` (0 errors, 0 warnings), `build` (`tsc -b && vite build`, 348ms) đều qua sạch | T2.1 còn `batchAtRetailerFixture` chờ C xong T1.5; T6.1b (test thủ công UI của A), T6.3 (README đầy đủ sau khi C xong T3.4), Pha 7 |
 | 2026-12-08 | A / AI | T1.2b, T1.3, T1.7a, T2.3, T3.2, T3.3, T4.4, T4.7, T5.1, T5.2, T5.5, T6.2a | `npm run compile` (solc 0.8.28), `npm test` (18 passing), `npm run lint` (0 errors, 0 cảnh báo ở module A), `npm run format:check`, `npm run typecheck`, `node scripts/hash-metadata.ts`, `node scripts/generate-bottle-codes.ts`, `npm --prefix frontend run typecheck`, `lint` (0 errors), `build` (Vite 8.4.1) đều qua; `private/` được `.gitignore` bỏ qua đúng | `T1.8a`, `T6.1a` và nút `shipBatch` trong ProducerPanel chờ `C` xong phần contract/UI (`T1.5`, `T4.6`, `T5.3`, `T5.4`); test `BatchInTransit` trên `advanceStage` chờ `shipBatch` ở `T1.5`; Pha 7 làm sau cùng |
