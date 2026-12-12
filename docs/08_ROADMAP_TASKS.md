@@ -36,14 +36,14 @@ Quy ước ID: `T<pha>.<số>`; việc tách cho nhiều người có hậu tố
 - [x] **T1.2b** `A·2` `registerBatch`, `advanceStage` (FR-02, FR-03).
 - [x] **T1.3** `A·2` `registerBottles` (FR-04).
 - [x] **T1.4** `B·2` Chứng nhận: `issueCertification`, `revokeCertification` (FR-05).
-- [ ] **T1.5** `C·3` Giao nhận: `shipBatch`, `cancelShipment`, `receiveBatch` (FR-06).
-- [ ] **T1.6a** `C·2` `recordCondition`, `markBottleSold` (FR-07, FR-08).
+- [x] **T1.5** `C·3` Giao nhận: `shipBatch`, `cancelShipment`, `receiveBatch` (FR-06).
+- [x] **T1.6a** `C·2` `recordCondition`, `markBottleSold` (FR-07, FR-08).
 - [x] **T1.6b** `B·1` `recallBatch` (FR-09).
 - [x] **T1.7a** `A·2` `getBatch`, `getBottle`, `getBottleReport`, `verifyBottle` (FR-10, FR-11).
 - [x] **T1.7b** `B·1` `getCertifications`, `isCertificationValid`, `batchCount`, `bottleCount`.
 - [ ] **T1.8a** `A·1` Rà soát phần contract của `C` với `05_SECURITY_CHECKLIST.md`.
 - [x] **T1.8b** `B·1` Rà soát phần contract của `A` với `05_SECURITY_CHECKLIST.md`.
-- [ ] **T1.8c** `C·1` Rà soát phần contract của `B` với `05_SECURITY_CHECKLIST.md`.
+- [x] **T1.8c** `C·1` Rà soát phần contract của `B` với `05_SECURITY_CHECKLIST.md`.
 
 ### Pha 2 — Kiểm thử contract
 - [ ] **T2.1** `B·1` Fixture dùng chung: `deployFixture`, `batchBottledFixture`, `batchAtRetailerFixture`.
@@ -157,6 +157,7 @@ Chia theo **lát dọc**: mỗi người phụ trách một nhóm chức năng t
 
 | Ngày | Ai | Việc | Kết quả kiểm tra | Tồn đọng |
 |------|----|------|------------------|----------|
+| 2026-12-12 | C / AI | T1.5, T1.6a, T1.8c | Hoàn thành `shipBatch`, `cancelShipment`, `receiveBatch`, `recordCondition`, `markBottleSold` trong `MODULE: LOGISTICS & SALE (C)` và rà soát bảo mật Module B đạt `05_SECURITY_CHECKLIST.md`; bật `optimizer` (`runs: 200`) trong `hardhat.config.ts` do bytecode vượt 24576 bytes khi đủ 3 module; `npm run compile` (solc 0.8.28, 0 cảnh báo), `npm test` (24 passing), `npm run lint` (0 errors, 0 cảnh báo mới), `npm run typecheck` đều qua | Pha 2 (`T2.4`, `T2.5`, `T2.6`): test FR-06/07/08, bất biến, E2E, gas & coverage; Pha 3 (`T3.4`), Pha 4 (`T4.6`), Pha 5 (`T5.3`, `T5.4`), Pha 6 (`T6.1c`, `T6.2c`, `T6.4`), Pha 7 |
 | 2026-12-08 | B / AI | T1.8b, T2.1 (một phần), T2.2, T4.3, T4.5, T5.6, T6.2b | Rà soát bảo mật Module A đạt `05_SECURITY_CHECKLIST.md`; `npx hardhat test` (24 passing), `npm run format:check`, `npm run typecheck`, `npm --prefix frontend run typecheck`, `lint` (0 errors, 0 warnings), `build` (`tsc -b && vite build`, 348ms) đều qua sạch | T2.1 còn `batchAtRetailerFixture` chờ C xong T1.5; T6.1b (test thủ công UI của A), T6.3 (README đầy đủ sau khi C xong T3.4), Pha 7 |
 | 2026-12-08 | A / AI | T1.2b, T1.3, T1.7a, T2.3, T3.2, T3.3, T4.4, T4.7, T5.1, T5.2, T5.5, T6.2a | `npm run compile` (solc 0.8.28), `npm test` (18 passing), `npm run lint` (0 errors, 0 cảnh báo ở module A), `npm run format:check`, `npm run typecheck`, `node scripts/hash-metadata.ts`, `node scripts/generate-bottle-codes.ts`, `npm --prefix frontend run typecheck`, `lint` (0 errors), `build` (Vite 8.4.1) đều qua; `private/` được `.gitignore` bỏ qua đúng | `T1.8a`, `T6.1a` và nút `shipBatch` trong ProducerPanel chờ `C` xong phần contract/UI (`T1.5`, `T4.6`, `T5.3`, `T5.4`); test `BatchInTransit` trên `advanceStage` chờ `shipBatch` ở `T1.5`; Pha 7 làm sau cùng |
 | 2026-12-07 | B / AI | T4.2 | `npm --prefix frontend run typecheck`, `lint`, `build` đều qua sạch (0 lỗi, 0 cảnh báo) | Tiếp theo: T4.3 (Admin panel), T4.5 (Certifier panel), T5.6 (`/batch/:id`) |
