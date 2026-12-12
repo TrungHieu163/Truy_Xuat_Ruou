@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { keccak256, type EventLog, type Log } from "ethers";
+import { AddressText } from "../components/AddressText";
+import { BatchWarnings } from "../components/BatchWarnings";
 import { StageStepper } from "../components/StageStepper";
+import { Timeline } from "../components/Timeline";
 import { useContract } from "../hooks/useContract";
 import { formatShortAddress } from "../lib/chain";
 import { decodeContractError } from "../lib/errors";
@@ -10,10 +12,14 @@ import {
   formatDateTime,
   formatShortHash,
   formatTemperature,
-  getStageLabel,
-  TEMP_MAX_C,
-  TEMP_MIN_C,
 } from "../lib/format";
+import {
+  fetchBatchHistory,
+  verifyOffchainMetadata,
+  type ConditionEntry,
+  type OffchainMetadata,
+  type TimelineEntry,
+} from "../lib/traceability";
 
 interface BatchData {
   id: bigint;
@@ -40,74 +46,13 @@ interface CertData {
   certifier: string;
   name: string;
   docHash: string;
-  issuedAt: bigint;
-  expiresAt: bigint;
+  issuedAt: number;
+  expiresAt: number;
   revoked: boolean;
   isValid: boolean;
 }
 
-interface OffchainMetadata {
-  tastingNotes?: string;
-  country?: string;
-  producer?: { name?: string; website?: string };
-}
-
-interface TimelineEntry {
-  key: string;
-  blockNumber: number;
-  logIndex: number;
-  title: string;
-  detail: string;
-  actor?: string;
-  timestamp?: bigint;
-  isWarning?: boolean;
-}
-
-interface ConditionEntry {
-  key: string;
-  temperatureDeciC: number;
-  humidityPercent: number;
-  location: string;
-  note: string;
-  by: string;
-  at: bigint;
-  outOfRange: boolean;
-}
-
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
-
-function isEventLog(log: Log | EventLog): log is EventLog {
-  return "args" in log && "fragment" in log;
-}
-
-function CopyableAddress({ address }: { address: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Bỏ qua nếu trình duyệt chặn clipboard
-    }
-  };
-
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="font-mono text-stone-900" title={address}>
-        {formatShortAddress(address)}
-      </span>
-      <button
-        type="button"
-        onClick={() => void handleCopy()}
-        className="cursor-pointer rounded border border-stone-300 px-1.5 py-0.5 text-[11px] font-medium text-stone-600 hover:bg-stone-100"
-      >
-        {copied ? "Đã chép" : "Chép"}
-      </button>
-    </span>
-  );
-}
 
 export function BatchDetail() {
   const { batchId } = useParams<{ batchId: string }>();
@@ -158,276 +103,77 @@ export function BatchDetail() {
       }
 
       try {
-      const b = await readContract.getBatch(numericId);
-      const parsedBatch: BatchData = {
-        id: BigInt(b.id),
-        producer: String(b.producer),
-        custodian: String(b.custodian),
-        pendingCustodian: String(b.pendingCustodian),
-        stage: Number(b.stage),
-        recalled: Boolean(b.recalled),
-        vintage: Number(b.vintage),
-        abvDeciPercent: Number(b.abvDeciPercent),
-        volumeMl: Number(b.volumeMl),
-        totalBottles: Number(b.totalBottles),
-        registeredBottles: Number(b.registeredBottles),
-        createdAt: BigInt(b.createdAt),
-        name: String(b.name),
-        grapeVariety: String(b.grapeVariety),
-        appellation: String(b.appellation),
-        metadataURI: String(b.metadataURI),
-        metadataHash: String(b.metadataHash),
-      };
-      setBatch(parsedBatch);
+        const b = await readContract.getBatch(numericId);
+        const parsedBatch: BatchData = {
+          id: BigInt(b.id),
+          producer: String(b.producer),
+          custodian: String(b.custodian),
+          pendingCustodian: String(b.pendingCustodian),
+          stage: Number(b.stage),
+          recalled: Boolean(b.recalled),
+          vintage: Number(b.vintage),
+          abvDeciPercent: Number(b.abvDeciPercent),
+          volumeMl: Number(b.volumeMl),
+          totalBottles: Number(b.totalBottles),
+          registeredBottles: Number(b.registeredBottles),
+          createdAt: BigInt(b.createdAt),
+          name: String(b.name),
+          grapeVariety: String(b.grapeVariety),
+          appellation: String(b.appellation),
+          metadataURI: String(b.metadataURI),
+          metadataHash: String(b.metadataHash),
+        };
+        if (!active) return;
+        setBatch(parsedBatch);
 
-      // Tải danh sách chứng nhận + kiểm tra hiệu lực từng chứng nhận
-      const rawCerts = (await readContract.getCertifications(numericId)) as Array<{
-        certifier: string;
-        name: string;
-        docHash: string;
-        issuedAt: bigint;
-        expiresAt: bigint;
-        revoked: boolean;
-      }>;
-      const certItems = await Promise.all(
-        rawCerts.map(async (c, idx) => {
-          const valid = (await readContract.isCertificationValid(numericId, BigInt(idx))) as boolean;
-          return {
-            index: idx,
-            certifier: String(c.certifier),
-            name: String(c.name),
-            docHash: String(c.docHash),
-            issuedAt: BigInt(c.issuedAt),
-            expiresAt: BigInt(c.expiresAt),
-            revoked: Boolean(c.revoked),
-            isValid: valid,
-          };
-        }),
-      );
-      setCerts(certItems);
-
-      // Tải metadata off-chain và đối chiếu keccak256 trên byte thô
-      try {
-        const res = await fetch(parsedBatch.metadataURI, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const buffer = await res.arrayBuffer();
-        const actualHash = keccak256(new Uint8Array(buffer));
-        setMetadataMatch(
-          actualHash.toLowerCase() === parsedBatch.metadataHash.toLowerCase()
-            ? "matched"
-            : "mismatch",
-        );
-        const text = new TextDecoder().decode(buffer);
-        setMetadata(JSON.parse(text) as OffchainMetadata);
-      } catch {
-        setMetadata(null);
-        setMetadataMatch("unavailable");
-      }
-
-      // Truy vấn event log theo batchId từ deploymentBlock
-      const fromBlock = deployment.deploymentBlock;
-      const eventNames = [
-        "BatchRegistered",
-        "StageAdvanced",
-        "BottlesRegistered",
-        "CertificationIssued",
-        "CertificationRevoked",
-        "ShipmentStarted",
-        "ShipmentCancelled",
-        "ShipmentReceived",
-        "ConditionRecorded",
-        "BatchRecalled",
-      ] as const;
-
-      const allLogsArrays = await Promise.all(
-        eventNames.map(async (eventName) => {
-          try {
-            const filterFactory = readContract.filters[eventName];
-            if (!filterFactory) return [];
-            const filter = filterFactory(numericId);
-            return await readContract.queryFilter(filter, fromBlock, "latest");
-          } catch {
-            return [];
-          }
-        }),
-      );
-
-      const merged = allLogsArrays
-        .flat()
-        .filter(isEventLog)
-        .sort((a, b) =>
-          a.blockNumber !== b.blockNumber
-            ? a.blockNumber - b.blockNumber
-            : a.index - b.index,
+        const rawCerts = (await readContract.getCertifications(numericId)) as Array<{
+          certifier: string;
+          name: string;
+          docHash: string;
+          issuedAt: bigint;
+          expiresAt: bigint;
+          revoked: boolean;
+        }>;
+        const certItems = await Promise.all(
+          rawCerts.map(async (c, idx) => {
+            const valid = (await readContract.isCertificationValid(numericId, BigInt(idx))) as boolean;
+            return {
+              index: idx,
+              certifier: String(c.certifier),
+              name: String(c.name),
+              docHash: String(c.docHash),
+              issuedAt: Number(c.issuedAt),
+              expiresAt: Number(c.expiresAt),
+              revoked: Boolean(c.revoked),
+              isValid: valid,
+            };
+          }),
         );
 
-      const blockTimestampCache = new Map<number, bigint>();
-      const getBlockTimestamp = async (blockNumber: number): Promise<bigint> => {
-        const cached = blockTimestampCache.get(blockNumber);
-        if (cached !== undefined) return cached;
-        const block = await readProvider.getBlock(blockNumber);
-        const ts = block ? BigInt(block.timestamp) : 0n;
-        blockTimestampCache.set(blockNumber, ts);
-        return ts;
-      };
+        const [metadataResult, history] = await Promise.all([
+          verifyOffchainMetadata(parsedBatch.metadataURI, parsedBatch.metadataHash),
+          fetchBatchHistory(readContract, readProvider, deployment.deploymentBlock, numericId),
+        ]);
 
-      const entries: TimelineEntry[] = [];
-      const conditionList: ConditionEntry[] = [];
-      let foundRecallReason: string | null = null;
-
-      for (const log of merged) {
-        const name = log.fragment.name;
-        const key = `${log.transactionHash}-${log.index}`;
-
-        if (name === "BatchRegistered") {
-          const ts = await getBlockTimestamp(log.blockNumber);
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: "Đăng ký lô rượu",
-            detail: `Khởi tạo lô "${String(log.args.name)}" niên vụ ${String(log.args.vintage)}.`,
-            actor: String(log.args.producer),
-            timestamp: ts,
-          });
-        } else if (name === "StageAdvanced") {
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: `Chuyển giai đoạn → ${getStageLabel(log.args.newStage as bigint)}`,
-            detail: "Cập nhật tiến độ sản xuất on-chain.",
-            actor: String(log.args.by),
-            timestamp: BigInt(log.args.getValue("at") as bigint),
-          });
-        } else if (name === "BottlesRegistered") {
-          const ts = await getBlockTimestamp(log.blockNumber);
-          const first = BigInt(log.args.firstBottleId as bigint);
-          const count = BigInt(log.args.count as bigint);
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: `Đăng ký ${count.toString()} chai rượu`,
-            detail: `ID chai từ #${first.toString()} đến #${(first + count - 1n).toString()}.`,
-            actor: String(log.args.by),
-            timestamp: ts,
-          });
-        } else if (name === "CertificationIssued") {
-          const ts = await getBlockTimestamp(log.blockNumber);
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: `Cấp chứng nhận "${String(log.args.name)}"`,
-            detail: `Hash tài liệu: ${formatShortHash(String(log.args.docHash))}.`,
-            actor: String(log.args.certifier),
-            timestamp: ts,
-          });
-        } else if (name === "CertificationRevoked") {
-          const ts = await getBlockTimestamp(log.blockNumber);
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: `Thu hồi chứng nhận #${String(log.args.index)}`,
-            detail: `Lý do: ${String(log.args.reason)}.`,
-            actor: String(log.args.by),
-            timestamp: ts,
-            isWarning: true,
-          });
-        } else if (name === "ShipmentStarted") {
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: "Bắt đầu vận chuyển lô",
-            detail: `Gửi tới ${formatShortAddress(String(log.args.to))} • Vị trí: ${String(log.args.location)}${log.args.note ? ` • Ghi chú: ${String(log.args.note)}` : ""}`,
-            actor: String(log.args.from),
-            timestamp: BigInt(log.args.getValue("at") as bigint),
-          });
-        } else if (name === "ShipmentCancelled") {
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: "Hủy yêu cầu vận chuyển",
-            detail: "Bên giữ hàng đã hủy lượt giao hàng đang chờ.",
-            actor: String(log.args.by),
-            timestamp: BigInt(log.args.getValue("at") as bigint),
-            isWarning: true,
-          });
-        } else if (name === "ShipmentReceived") {
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: "Xác nhận nhận hàng",
-            detail: `Nhận từ ${formatShortAddress(String(log.args.from))} tại ${String(log.args.location)}.`,
-            actor: String(log.args.to),
-            timestamp: BigInt(log.args.getValue("at") as bigint),
-          });
-        } else if (name === "ConditionRecorded") {
-          const tempDeci = Number(log.args.temperatureDeciC);
-          const tempC = tempDeci / 10;
-          const humidity = Number(log.args.humidityPercent);
-          const outOfRange = tempC < TEMP_MIN_C || tempC > TEMP_MAX_C;
-          const location = String(log.args.location);
-          const note = String(log.args.note);
-          const at = BigInt(log.args.getValue("at") as bigint);
-          const by = String(log.args.by);
-
-          conditionList.push({
-            key,
-            temperatureDeciC: tempDeci,
-            humidityPercent: humidity,
-            location,
-            note,
-            by,
-            at,
-            outOfRange,
-          });
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: `Ghi nhận điều kiện bảo quản (${formatTemperature(tempDeci)}, ${humidity}%)`,
-            detail: `Vị trí: ${location}${note ? ` • ${note}` : ""}`,
-            actor: by,
-            timestamp: at,
-            isWarning: outOfRange,
-          });
-        } else if (name === "BatchRecalled") {
-          foundRecallReason = String(log.args.reason);
-          entries.push({
-            key,
-            blockNumber: log.blockNumber,
-            logIndex: log.index,
-            title: "THU HỒI LÔ RƯỢU (RECALL)",
-            detail: `Lý do: ${foundRecallReason}`,
-            actor: String(log.args.by),
-            timestamp: BigInt(log.args.getValue("at") as bigint),
-            isWarning: true,
-          });
+        if (active) {
+          setCerts(certItems);
+          setMetadata(metadataResult.metadata);
+          setMetadataMatch(metadataResult.status);
+          setRecallReason(history.recallReason);
+          setTimeline(history.timeline);
+          setConditions(history.conditions);
+        }
+      } catch (err) {
+        const decoded = decodeContractError(err, deployment.abi);
+        if (active) {
+          setBatch(null);
+          setError(decoded.message);
+        }
+      } finally {
+        if (active) {
+          setIsLoading(false);
         }
       }
-
-      if (active) {
-        setRecallReason(foundRecallReason);
-        setTimeline(entries);
-        setConditions(conditionList);
-      }
-    } catch (err) {
-      const decoded = decodeContractError(err, deployment.abi);
-      if (active) {
-        setBatch(null);
-        setError(decoded.message);
-      }
-    } finally {
-      if (active) {
-        setIsLoading(false);
-      }
-    }
     }
 
     void fetchDetail();
@@ -496,7 +242,8 @@ export function BatchDetail() {
     );
   }
 
-  const hasTempAlert = conditions.some((c) => c.outOfRange);
+  const outOfRangeConditions = conditions.filter((c) => c.outOfRange);
+  const invalidCerts = certs.filter((c) => !c.isValid);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -523,28 +270,13 @@ export function BatchDetail() {
         </div>
       )}
 
-      {/* Cảnh báo bổ sung: metadata & nhiệt độ */}
-      {(metadataMatch === "mismatch" || hasTempAlert) && (
-        <div className="space-y-2">
-          {metadataMatch === "mismatch" && (
-            <div
-              role="alert"
-              className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
-            >
-              ⚠ Dữ liệu mô tả off-chain (metadata) đã bị thay đổi — hash không khớp với blockchain.
-            </div>
-          )}
-          {hasTempAlert && (
-            <div
-              role="alert"
-              className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950"
-            >
-              ⚠ Từng ghi nhận nhiệt độ bảo quản ngoài ngưỡng khuyến nghị ({TEMP_MIN_C}–{TEMP_MAX_C}{" "}
-              °C).
-            </div>
-          )}
-        </div>
-      )}
+      {/* Cảnh báo bổ sung: metadata, nhiệt độ & chứng nhận */}
+      <BatchWarnings
+        metadataStatus={metadataMatch}
+        metadataURI={batch.metadataURI}
+        outOfRangeConditions={outOfRangeConditions}
+        invalidCerts={invalidCerts}
+      />
 
       {/* Tiến độ sản xuất */}
       <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -583,13 +315,13 @@ export function BatchDetail() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-1.5">
             <dt className="text-stone-500">Nhà sản xuất</dt>
             <dd>
-              <CopyableAddress address={batch.producer} />
+              <AddressText address={batch.producer} />
             </dd>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-1.5">
             <dt className="text-stone-500">Bên đang giữ hàng</dt>
             <dd>
-              <CopyableAddress address={batch.custodian} />
+              <AddressText address={batch.custodian} />
             </dd>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-1.5">
@@ -598,8 +330,8 @@ export function BatchDetail() {
               {batch.pendingCustodian === ZERO_ADDRESS ? (
                 "Không đang vận chuyển"
               ) : (
-                <span>
-                  Đang gửi tới <CopyableAddress address={batch.pendingCustodian} />
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  Đang gửi tới <AddressText address={batch.pendingCustodian} />
                 </span>
               )}
             </dd>
@@ -652,15 +384,17 @@ export function BatchDetail() {
               >
                 <div>
                   <p className="font-semibold text-stone-900">{cert.name}</p>
-                  <p className="mt-0.5 text-xs text-stone-600">
-                    Cơ quan cấp: <CopyableAddress address={cert.certifier} /> • Hash:{" "}
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-stone-600">
+                    <span>Cơ quan cấp:</span>
+                    <AddressText address={cert.certifier} roleLabel="Cơ quan kiểm định" />
+                    <span>• Hash:</span>
                     <span className="font-mono" title={cert.docHash}>
                       {formatShortHash(cert.docHash)}
                     </span>
-                  </p>
+                  </div>
                   <p className="mt-0.5 text-xs text-stone-600">
                     Ngày cấp: {formatDateTime(cert.issuedAt)} • Hạn:{" "}
-                    {cert.expiresAt === 0n ? "Không hết hạn" : formatDateTime(cert.expiresAt)}
+                    {cert.expiresAt === 0 ? "Không hết hạn" : formatDateTime(cert.expiresAt)}
                   </p>
                 </div>
                 <span
@@ -727,41 +461,10 @@ export function BatchDetail() {
         <h2 className="text-base font-bold text-wine-950">
           Timeline sự kiện on-chain ({timeline.length})
         </h2>
-        {timeline.length === 0 ? (
-          <p className="text-sm text-stone-500">Chưa có sự kiện nào được ghi nhận.</p>
-        ) : (
-          <ol className="relative space-y-4 border-l-2 border-wine-100 pl-5">
-            {timeline.map((item) => (
-              <li key={item.key} className="relative">
-                <span
-                  className={`absolute -left-[25px] top-1.5 h-3 w-3 rounded-full border-2 border-white ${
-                    item.isWarning ? "bg-red-600" : "bg-wine-800"
-                  }`}
-                />
-                <div className="space-y-0.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p
-                      className={`text-sm font-semibold ${
-                        item.isWarning ? "text-red-800" : "text-stone-900"
-                      }`}
-                    >
-                      {item.title}
-                    </p>
-                    <span className="text-xs text-stone-500">
-                      {item.timestamp ? formatDateTime(item.timestamp) : `Block #${item.blockNumber}`}
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-600">{item.detail}</p>
-                  {item.actor && (
-                    <p className="text-xs text-stone-500">
-                      Thực hiện bởi: <CopyableAddress address={item.actor} />
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
+        <Timeline
+          entries={timeline}
+          emptyText="Chưa có sự kiện nào được ghi nhận."
+        />
       </section>
     </div>
   );

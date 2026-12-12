@@ -1,23 +1,13 @@
 import { useState } from "react";
 import { AdminPanel } from "../components/AdminPanel";
 import { CertifierPanel } from "../components/CertifierPanel";
+import { LogisticsPanel } from "../components/LogisticsPanel";
 import { ProducerPanel } from "../components/ProducerPanel";
 import { RoleBadge } from "../components/RoleBadge";
 import { useContract } from "../hooks/useContract";
 import { ROLE_LABELS, useRoles, type RoleKey } from "../hooks/useRoles";
 import { useWallet } from "../hooks/useWallet";
 import { formatShortAddress, getNetworkName, TARGET_CHAIN_ID } from "../lib/chain";
-
-const ROLE_PANEL_DESCRIPTIONS: Record<RoleKey, string> = {
-  admin: "Quản lý cấp/thu hồi vai trò và thu hồi lô rượu (triển khai ở T4.3 — thành viên B).",
-  producer:
-    "Tạo lô rượu, chuyển giai đoạn sản xuất, đăng ký chai, giao hàng và sinh QR (triển khai ở T4.4 — thành viên A).",
-  certifier: "Cấp và thu hồi chứng nhận cho lô rượu (triển khai ở T4.5 — thành viên B).",
-  distributor:
-    "Xác nhận nhận hàng, ghi điều kiện bảo quản và chuyển tiếp lô (triển khai ở T4.6 — thành viên C).",
-  retailer:
-    "Nhận hàng, ghi điều kiện bảo quản và đánh dấu chai đã bán (triển khai ở T4.6 — thành viên C).",
-};
 
 export function Dashboard() {
   const { account, hasMetaMask, isWrongNetwork, isConnecting, connect, switchNetwork } =
@@ -226,10 +216,13 @@ export function Dashboard() {
                 abi={deployment.abi}
               />
             ) : (
-              <>
-                <h2 className="text-lg font-bold text-wine-950">{ROLE_LABELS[activeTab]}</h2>
-                <p className="mt-2 text-sm text-stone-600">{ROLE_PANEL_DESCRIPTIONS[activeTab]}</p>
-              </>
+              <LogisticsPanel
+                role={activeTab === "retailer" ? "retailer" : "distributor"}
+                account={account}
+                readContract={readContract}
+                writeContract={writeContract}
+                abi={deployment.abi}
+              />
             )}
           </div>
         </section>
