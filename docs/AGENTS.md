@@ -91,15 +91,23 @@ Giảng viên chỉ đưa tên đề tài, nên stack dưới đây là **quyế
 
 ## 7. Lệnh thường dùng
 
-> Điền/chỉnh lại sau Phase 0 theo phiên bản Hardhat thực tế đã cài. **Không** giả định lệnh dưới đây đúng nếu chưa chạy thử.
+> Đã kiểm chứng thực tế trên Hardhat `3.24.0`, Node `v24.21.0`. Trên Windows PowerShell có chính sách chặn `.ps1`, thay `npm`/`npx` bằng `npm.cmd`/`npx.cmd`.
 
 ```bash
-npm ci                      # cài đúng phiên bản theo package-lock.json (chỉ dùng npm install khi chủ ý thêm/nâng thư viện)
-npx hardhat compile         # biên dịch contract
-npx hardhat test            # chạy test
-npx hardhat node            # mạng local (chainId 31337)
-# triển khai + seed dữ liệu demo: xem scripts/ (cập nhật khi đã có)
-cd frontend && npm ci && npm run dev
+npm ci                                  # cài đúng phiên bản theo package-lock.json
+npm run compile                         # biên dịch contract (solc 0.8.28)
+npm test                                # chạy toàn bộ 37 test contract
+npm run test:coverage                   # chạy test + báo cáo gas + coverage
+npm run lint                            # lint Solidity (solhint)
+npm run format:check                    # kiểm tra format (prettier)
+npm run typecheck                       # kiểm tra kiểu TypeScript (root)
+npm run node                            # khởi động mạng local (chainId 31337)
+npm run deploy:localhost                # triển khai + cấp 4 role demo + sinh frontend/public/deployment.json
+npm run seed:localhost                  # nạp dữ liệu demo (3 lô, 22 chai, xuất CSV vào private/)
+cd frontend && npm ci && npm run dev    # chạy frontend dApp (Vite)
+npm --prefix frontend run typecheck     # kiểm tra kiểu frontend
+npm --prefix frontend run lint          # lint frontend (ESLint)
+npm --prefix frontend run build         # build frontend production
 ```
 
 ## 8. Cách giao tiếp

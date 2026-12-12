@@ -1,54 +1,178 @@
 # Hệ thống Truy xuất Nguồn gốc Rượu vang Cao cấp (Blockchain)
 
-Đồ án môn **Lập trình Blockchain**: theo dõi vòng đời lô rượu vang và từng chai rượu từ sản xuất đến bán lẻ trên Ethereum (Hardhat local / Solidity) kết hợp giao diện React + Vite + ethers v6 và tra cứu công khai qua QR.
+Đồ án môn **Lập trình Blockchain**: theo dõi vòng đời lô rượu vang và từng chai rượu từ sản xuất → kiểm định → vận chuyển hai bước → bán lẻ trên Ethereum (**Solidity + Hardhat 3**), kết hợp **Web dApp (React + Vite + Tailwind CSS + ethers v6)** và tra cứu công khai + xác thực chai chính hãng qua mã QR mà không cần cài ví.
 
-> Tài liệu chi tiết của dự án nằm trong thư mục `docs/` (bắt đầu từ `docs/AGENTS.md` và `docs/00_COURSE_REQUIREMENTS.md`).
+> Bộ tài liệu thiết kế, đặc tả và lộ trình chi tiết nằm trong thư mục `docs/` (bắt đầu từ `docs/AGENTS.md` và `docs/00_COURSE_REQUIREMENTS.md`).
 
 ---
 
-## 1. Yêu cầu môi trường
+## 1. Tính năng chính
 
-- **Node.js:** `24.21.0` (xem `.nvmrc`, khuyến nghị dùng `nvm` / `nvm-windows` / `fnm`)
+- **Phân quyền 5 vai trò on-chain (OpenZeppelin `AccessControl`):** Admin, Producer, Certifier, Distributor, Retailer.
+- **Vòng đời lô rượu đơn điệu:** `Harvested → Fermenting → Aging → Bottled`, chặn hạ giai đoạn; hỗ trợ thu hồi lô (`recallBatch`).
+- **Chống giả không lộ bí mật:** mỗi chai lưu `keccak256(secret)` on-chain; hàm `verifyBottle` là `view` nên mã bí mật không đi qua mempool/giao dịch.
+- **Giao nhận hai bước (`shipBatch` → `receiveBatch` / `cancelShipment`):** tránh chuyển nhầm quyền giữ hàng (`custodian`).
+- **Nhật ký bảo quản tối ưu gas:** `recordCondition` chỉ phát event, không ghi storage; frontend dựng timeline bằng `queryFilter` và đối chiếu `keccak256` byte thô của file metadata JSON.
+- **Tra cứu công khai qua QR:** trang `/` (nhập ID hoặc quét camera), `/verify/:bottleId`, `/batch/:batchId` đọc qua `JsonRpcProvider`, không cần MetaMask.
+
+---
+
+## 2. Yêu cầu môi trường
+
+- **Node.js:** `24.21.0` (đã ghim trong `.nvmrc`; khuyến nghị dùng `nvm`, `nvm-windows` hoặc `fnm`)
 - **npm:** `>= 11.0.0` (đi kèm Node 24)
 - **Git**
-- **MetaMask** (extension trình duyệt cho mạng local `chainId = 31337`, RPC `http://127.0.0.1:8545`)
+- **MetaMask** (extension trình duyệt cho các thao tác ghi trên `/dashboard`)
+
+> **Lưu ý trên Windows PowerShell:** nếu máy bật chính sách chặn chạy script `.ps1`, hãy dùng `npm.cmd` và `npx.cmd` (hoặc mở terminal Command Prompt / Git Bash).
 
 ---
 
-## 2. Cài đặt
+## 3. Cài đặt từ máy sạch
+
+Luôn dùng `npm ci` ở cả thư mục gốc và `frontend/` để cài đúng phiên bản đã ghim trong `package-lock.json`:
 
 ```bash
+git clone <url-repo>
+cd TruyXuatRuou
+
+# 1. Cài phụ thuộc cho Hardhat / Smart Contract
 npm ci
+
+# 2. Cài phụ thuộc cho Frontend dApp
+cd frontend
+npm ci
+cd ..
 ```
 
-_(Luôn dùng `npm ci` để cài đúng phiên bản đã ghim trong `package-lock.json`; không tự nâng phiên bản thư viện.)_
+_(Tùy chọn)_ Nếu muốn cấu hình biến môi trường riêng cho frontend (mặc định đã trỏ về `chainId=31337`, `http://127.0.0.1:8545`), sao chép `.env.example` thành `.env` (không commit `.env`).
 
 ---
 
-## 3. Các lệnh thường dùng (Contract & Test)
+## 4. Hướng dẫn chạy toàn bộ hệ thống local
+
+Mở **3 cửa sổ terminal** tại thư mục gốc dự án:
+
+### Terminal 1 — Khởi động Hardhat local node (`chainId 31337`)
 
 ```bash
-npm run compile        # biên dịch smart contract (npx hardhat compile)
-npm test               # chạy unit test (npx hardhat test)
-npm run lint           # kiểm tra Solidity bằng solhint
-npm run format:check   # kiểm tra định dạng code bằng prettier
-npm run format         # tự động định dạng code bằng prettier
-npm run node           # khởi động Hardhat local node (chainId 31337)
+npm run node
 ```
 
-_(Các bước deploy, seed dữ liệu demo và chạy frontend sẽ được cập nhật ở Pha 3 và Pha 4.)_
+Giữ terminal này chạy trong suốt phiên làm việc/demo.
+
+### Terminal 2 — Triển khai contract & nạp dữ liệu demo
+
+```bash
+# Biên dịch & triển khai contract, cấp 4 vai trò demo, sinh frontend/public/deployment.json
+npm run deploy:localhost
+
+# Nạp dữ liệu demo (3 lô rượu: Bottled/Retailer, Aging, Recalled; 22 chai; idempotent)
+npm run seed:localhost
+```
+
+Sau khi chạy `seed:localhost`, bảng ánh xạ **ID chai → mã bí mật** dùng để kiểm thử/demo sẽ được xuất ra thư mục `private/` (đã nằm trong `.gitignore`, không commit).
+
+### Terminal 3 — Khởi động Frontend dApp
+
+```bash
+cd frontend
+npm run dev
+```
+
+Mở trình duyệt tại địa chỉ Vite hiển thị (mặc định `http://localhost:5173`).
+
+- **Tra cứu công khai (không cần ví):** mở `/` hoặc `/verify/1`, `/batch/1`.
+- **Bảng điều khiển theo vai trò:** mở `/dashboard` và kết nối MetaMask.
 
 ---
 
-## 4. Tài khoản demo (Hardhat local)
+## 5. Cấu hình MetaMask & tài khoản demo (Hardhat local)
 
-| Account | Vai trò                      |
-| ------- | ---------------------------- |
-| #0      | Admin (deployer)             |
-| #1      | Producer                     |
-| #2      | Certifier                    |
-| #3      | Distributor                  |
-| #4      | Retailer                     |
-| #5      | Người tiêu dùng (không role) |
+1. Thêm mạng local trong MetaMask:
+   - **RPC URL:** `http://127.0.0.1:8545`
+   - **Chain ID:** `31337`
+   - **Currency symbol:** `ETH`
+2. Nhập khóa test mặc định do `npm run node` in ra ở Terminal 1 (chỉ dùng cho mạng local, **tuyệt đối không dùng trên mạng chính**):
 
-_(Chỉ dùng khóa test mặc định của Hardhat cho mạng local; không dùng ví chứa tiền thật.)_
+| Account | Vai trò                      | Chức năng chính                                           |
+| ------- | ---------------------------- | --------------------------------------------------------- |
+| `#0`    | Admin (deployer)             | Cấp/thu hồi vai trò, thu hồi lô (`recallBatch`)           |
+| `#1`    | Producer                     | Tạo lô, chuyển giai đoạn, đăng ký chai, sinh QR, gửi hàng |
+| `#2`    | Certifier                    | Cấp và thu hồi chứng nhận                                 |
+| `#3`    | Distributor                  | Nhận hàng, ghi điều kiện bảo quản, gửi tiếp               |
+| `#4`    | Retailer                     | Nhận hàng, ghi điều kiện bảo quản, đánh dấu chai đã bán   |
+| `#5`    | Người tiêu dùng (không role) | Quét QR, xem lịch sử, nhập mã bí mật xác thực chai        |
+
+> **Quan trọng:** sau mỗi lần khởi động lại `npm run node`, hãy **xóa dữ liệu hoạt động/nonce** (Clear activity tab data) trong cài đặt nâng cao của MetaMask để tránh lỗi lệch nonce.
+
+---
+
+## 6. Kiểm thử, coverage, lint & script tiện ích
+
+### Smart contract & scripts (tại thư mục gốc)
+
+```bash
+npm run compile         # biên dịch Solidity (solc 0.8.28, optimizer runs=200)
+npm test                # chạy toàn bộ 37 bài kiểm thử Mocha + Ethers
+npm run test:coverage   # chạy test kèm thống kê gas và độ phủ coverage
+npm run lint            # kiểm tra mã Solidity bằng solhint
+npm run format:check    # kiểm tra định dạng mã bằng prettier
+npm run typecheck       # kiểm tra kiểu TypeScript
+```
+
+### Script tiện ích off-chain
+
+```bash
+# Sinh mã bí mật >= 128 bit (xuất CSV vào private/ và in mảng hash)
+node scripts/generate-bottle-codes.ts <so_luong> [id_bat_dau]
+
+# Tính keccak256 trên byte thô cho các tệp JSON trong frontend/public/metadata/
+node scripts/hash-metadata.ts [duong_dan_tep]
+```
+
+### Frontend (tại `frontend/` hoặc dùng `--prefix frontend`)
+
+```bash
+npm --prefix frontend run typecheck   # kiểm tra kiểu TypeScript
+npm --prefix frontend run lint        # kiểm tra ESLint
+npm --prefix frontend run build       # build bản production (frontend/dist/)
+```
+
+---
+
+## 7. Cấu trúc thư mục chính
+
+```text
+TruyXuatRuou/
+├── contracts/
+│   └── WineTraceability.sol         # Smart contract lõi (chia 3 vùng MODULE A/B/C)
+├── test/
+│   └── WineTraceability.test.ts     # 37 bài test (FR-01 → FR-11, 8 bất biến, E2E)
+├── scripts/
+│   ├── deploy.ts                    # Triển khai + cấp 4 role demo + ghi deployment.json
+│   ├── seed-demo.ts                 # Nạp dữ liệu demo (3 lô, 22 chai, idempotent)
+│   ├── generate-bottle-codes.ts     # Sinh mã bí mật >= 128 bit + hash
+│   └── hash-metadata.ts             # Tính keccak256 byte thô cho metadata JSON
+├── frontend/
+│   ├── public/
+│   │   ├── deployment.json          # Tự sinh bởi deploy.ts (GITIGNORED)
+│   │   └── metadata/                # Tệp JSON mô tả lô rượu tĩnh
+│   └── src/
+│       ├── pages/                   # Home, Verify, BatchDetail, Dashboard
+│       ├── components/              # WalletConnect, Admin/Producer/Certifier/LogisticsPanel, Timeline, QRCard...
+│       ├── hooks/                   # useWallet, useContract, useRoles
+│       └── lib/                     # chain.ts, errors.ts, format.ts, traceability.ts
+├── private/                         # Bảng mã bí mật chai dạng CSV (GITIGNORED)
+├── docs/                            # Bộ tài liệu phân tích, đặc tả, kiểm thử, báo cáo
+├── hardhat.config.ts
+├── .nvmrc                           # Ghim Node 24.21.0
+└── .env.example
+```
+
+---
+
+## 8. Ghi chú bảo mật
+
+- Không commit `.env`, thư mục `private/`, private key thật hay `frontend/public/deployment.json`.
+- Camera quét QR chỉ hoạt động trong ngữ cảnh an toàn (`localhost` hoặc HTTPS). Nếu trình duyệt không cấp quyền camera, người dùng có thể nhập trực tiếp ID chai trên trang chủ.
