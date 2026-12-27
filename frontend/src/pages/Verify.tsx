@@ -284,7 +284,10 @@ function VerifyContent({ bottleId }: { bottleId?: string }) {
     setVerifyState({ kind: "loading" });
     try {
       const result = Number(
-        await (readContract.verifyBottle(BigInt(bottleId), secretInput) as Promise<bigint>),
+        await (readContract.verifyBottle(
+          BigInt(bottleId),
+          secretInput.trim().toLowerCase(),
+        ) as Promise<bigint>),
       );
       setVerifyState({ kind: "result", code: result });
     } catch (err) {

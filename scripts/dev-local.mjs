@@ -16,7 +16,9 @@ let shuttingDown = false;
 function killChildTree(child) {
   if (!child || child.exitCode !== null || child.killed) return;
   if (IS_WINDOWS && child.pid) {
-    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      stdio: "ignore",
+    });
   } else {
     child.kill("SIGTERM");
   }
@@ -40,7 +42,12 @@ async function isRpcReady() {
     const res = await fetch(RPC_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", method: "eth_chainId", params: [], id: 1 }),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        method: "eth_chainId",
+        params: [],
+        id: 1,
+      }),
     });
     if (!res.ok) return false;
     const data = await res.json();
@@ -60,7 +67,12 @@ function runStep(command, args, cwd = ROOT_DIR) {
     proc.on("error", reject);
     proc.on("close", (code) => {
       if (code === 0) resolve();
-      else reject(new Error(`Lệnh "${command} ${args.join(" ")}" thất bại (mã ${code}).`));
+      else
+        reject(
+          new Error(
+            `Lệnh "${command} ${args.join(" ")}" thất bại (mã ${code}).`,
+          ),
+        );
     });
   });
 }
@@ -80,7 +92,9 @@ async function main() {
     process.exit(1);
   }
   if (!existsSync(path.join(FRONTEND_DIR, "node_modules"))) {
-    console.error("Chưa cài thư viện ở frontend/. Hãy chạy: npm --prefix frontend ci");
+    console.error(
+      "Chưa cài thư viện ở frontend/. Hãy chạy: npm --prefix frontend ci",
+    );
     process.exit(1);
   }
 

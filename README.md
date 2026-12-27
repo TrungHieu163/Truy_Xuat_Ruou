@@ -33,8 +33,8 @@
 Luôn dùng `npm ci` ở cả thư mục gốc và `frontend/` để cài đúng phiên bản đã ghim trong `package-lock.json`:
 
 ```bash
-git clone <https://github.com/TrungHieu163/Truy_Xuat_Ruou.git>
-cd TruyXuatRuou
+git clone https://github.com/TrungHieu163/Truy_Xuat_Ruou.git
+cd Truy_Xuat_Ruou
 
 # 1. Cài phụ thuộc cho Hardhat / Smart Contract
 npm ci
@@ -57,9 +57,10 @@ _(Tùy chọn)_ Nếu muốn cấu hình biến môi trường riêng cho fronte
 npm run dev
 ```
 
-*(Trên Windows PowerShell bị chặn `.ps1`, dùng `npm.cmd run dev`.)*
+_(Trên Windows PowerShell bị chặn `.ps1`, dùng `npm.cmd run dev`.)_
 
 Lệnh này tự động chạy trọn gói theo đúng thứ tự trong **1 cửa sổ terminal**:
+
 1. Khởi động Hardhat local node (`http://127.0.0.1:8545`, `chainId 31337`).
 2. Triển khai contract, cấp 4 vai trò demo và sinh `frontend/public/deployment.json`.
 3. Nạp dữ liệu demo (3 lô rượu, 22 chai) và xuất bảng mã bí mật vào `private/demo-bottles.md` & `private/demo-bottles.csv`.
@@ -114,7 +115,7 @@ npm run typecheck       # kiểm tra kiểu TypeScript
 
 ```bash
 # Sinh mã bí mật >= 128 bit (xuất CSV vào private/ và in mảng hash)
-node scripts/generate-bottle-codes.ts <so_luong> [id_bat_dau]
+node scripts/generate-bottle-codes.ts --count <so_luong> --start-id <id_bat_dau> --batch <id_lo>
 
 # Tính keccak256 trên byte thô cho các tệp JSON trong frontend/public/metadata/
 node scripts/hash-metadata.ts [duong_dan_tep]
