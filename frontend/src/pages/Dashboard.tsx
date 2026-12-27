@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AdminPanel } from "../components/AdminPanel";
 import { CertifierPanel } from "../components/CertifierPanel";
 import { LogisticsPanel } from "../components/LogisticsPanel";
@@ -30,22 +30,49 @@ export function Dashboard() {
   } = useRoles(readContract, !isWrongNetwork ? account : null);
 
   const [selectedTab, setSelectedTab] = useState<RoleKey | null>(null);
+  const [stats, setStats] = useState<{ batches: number; bottles: number } | null>(null);
+  const [statsToken, setStatsToken] = useState(0);
+
   const activeTab: RoleKey | null =
     selectedTab && roles[selectedTab] ? selectedTab : (roleList[0] ?? null);
 
+  useEffect(() => {
+    if (!readContract) return;
+    let active = true;
+    const contractRef = readContract;
+
+    async function loadStats() {
+      try {
+        const [batchTotal, bottleTotal] = await Promise.all([
+          contractRef.batchCount() as Promise<bigint>,
+          contractRef.bottleCount() as Promise<bigint>,
+        ]);
+        if (active) {
+          setStats({ batches: Number(batchTotal), bottles: Number(bottleTotal) });
+        }
+      } catch {
+        if (active) setStats(null);
+      }
+    }
+
+    void loadStats();
+    return () => {
+      active = false;
+    };
+  }, [readContract, statsToken]);
+
   if (!hasMetaMask) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-sm">
-        <h1 className="text-xl font-bold text-wine-950">Cần ví MetaMask cho Bảng điều khiển</h1>
+      <div className="mx-auto max-w-lg rounded-2xl border border-stone-200 bg-white p-6 text-center">
+        <h1 className="text-lg font-bold text-stone-900">Cần ví MetaMask để quản lý</h1>
         <p className="mt-2 text-sm text-stone-600">
-          Trình duyệt chưa cài đặt MetaMask. Bạn vẫn có thể sử dụng trang Tra cứu công khai bình
-          thường, hoặc cài MetaMask để thực hiện thao tác ghi lên blockchain.
+          Trình duyệt chưa cài đặt MetaMask. Bạn vẫn có thể tra cứu rượu công khai bình thường.
         </p>
         <a
           href="https://metamask.io/download/"
           target="_blank"
           rel="noreferrer"
-          className="mt-4 inline-block rounded-lg bg-wine-800 px-4 py-2 text-sm font-semibold text-white hover:bg-wine-700"
+          className="mt-4 inline-block rounded-lg bg-wine-800 px-4 py-2 text-sm font-medium text-white hover:bg-wine-700"
         >
           Tải MetaMask
         </a>
@@ -55,19 +82,18 @@ export function Dashboard() {
 
   if (!account) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-sm">
-        <h1 className="text-xl font-bold text-wine-950">Kết nối ví để mở Bảng điều khiển</h1>
+      <div className="mx-auto max-w-lg rounded-2xl border border-stone-200 bg-white p-6 text-center">
+        <h1 className="text-lg font-bold text-stone-900">Kết nối ví MetaMask</h1>
         <p className="mt-2 text-sm text-stone-600">
-          Hệ thống sẽ tự động nhận diện vai trò (Admin, Producer, Certifier, Distributor, Retailer)
-          của địa chỉ ví sau khi kết nối.
+          Hệ thống sẽ tự động hiển thị các chức năng phù hợp với vai trò của ví sau khi kết nối.
         </p>
         <button
           type="button"
           onClick={() => void connect()}
           disabled={isConnecting}
-          className="mt-4 cursor-pointer rounded-lg bg-wine-800 px-5 py-2 text-sm font-semibold text-white hover:bg-wine-700 disabled:opacity-60"
+          className="mt-4 cursor-pointer rounded-lg bg-wine-800 px-5 py-2 text-sm font-medium text-white hover:bg-wine-700 disabled:opacity-60"
         >
-          {isConnecting ? "Đang kết nối..." : "Kết nối ví MetaMask"}
+          {isConnecting ? "Đang kết nối..." : "Kết nối ví"}
         </button>
       </div>
     );
@@ -75,18 +101,18 @@ export function Dashboard() {
 
   if (isWrongNetwork) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-amber-300 bg-amber-50 p-6 text-center">
-        <h1 className="text-xl font-bold text-amber-950">Sai mạng blockchain</h1>
+      <div className="mx-auto max-w-lg rounded-2xl border border-amber-300 bg-amber-50 p-6 text-center">
+        <h1 className="text-lg font-bold text-amber-950">Sai mạng blockchain</h1>
         <p className="mt-2 text-sm text-amber-900">
           Vui lòng chuyển ví sang <strong>{getNetworkName(TARGET_CHAIN_ID)}</strong> (chainId{" "}
-          {TARGET_CHAIN_ID}) để tiếp tục.
+          {TARGET_CHAIN_ID}).
         </p>
         <button
           type="button"
           onClick={() => void switchNetwork()}
-          className="mt-4 cursor-pointer rounded-lg bg-amber-800 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-900"
+          className="mt-4 cursor-pointer rounded-lg bg-amber-800 px-5 py-2 text-sm font-medium text-white hover:bg-amber-900"
         >
-          Chuyển mạng ngay
+          Chuyển mạng
         </button>
       </div>
     );
@@ -94,15 +120,15 @@ export function Dashboard() {
 
   if (isContractLoading) {
     return (
-      <div className="rounded-xl border border-stone-200 bg-white p-6 text-sm text-stone-600">
-        Đang tải cấu hình hợp đồng thông minh...
+      <div className="rounded-2xl border border-stone-200 bg-white p-6 text-sm text-stone-600">
+        Đang tải cấu hình hợp đồng...
       </div>
     );
   }
 
   if (contractError || !deployment) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+      <div className="mx-auto max-w-lg rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
         <h1 className="text-lg font-bold text-red-900">Chưa triển khai contract</h1>
         <p className="mt-2 text-sm text-red-800">
           {contractError ?? "Không tìm thấy tệp /deployment.json."}
@@ -110,7 +136,7 @@ export function Dashboard() {
         <button
           type="button"
           onClick={reloadContract}
-          className="mt-4 cursor-pointer rounded-lg bg-red-800 px-4 py-2 text-sm font-semibold text-white hover:bg-red-900"
+          className="mt-4 cursor-pointer rounded-lg bg-red-800 px-4 py-2 text-sm font-medium text-white"
         >
           Thử tải lại
         </button>
@@ -120,53 +146,79 @@ export function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold text-wine-950">Bảng điều khiển</h1>
-          <p className="text-xs text-stone-500">
-            Ví: <span className="font-mono text-stone-800">{formatShortAddress(account)}</span> •
-            Contract:{" "}
-            <span className="font-mono text-stone-800">
-              {formatShortAddress(deployment.address)}
-            </span>
-          </p>
+      {/* Thanh tóm tắt sạch, nền trắng thoáng mắt */}
+      <section className="rounded-2xl border border-stone-200 bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-bold text-stone-900">Bảng điều khiển vận hành</h1>
+            <p className="mt-0.5 text-xs text-stone-500">
+              Ví: <span className="font-mono text-stone-800">{formatShortAddress(account)}</span> •{" "}
+              {getNetworkName(TARGET_CHAIN_ID)}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {roleList.map((role) => (
+              <RoleBadge key={role} role={role} />
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                refreshRoles();
+                setStatsToken((v) => v + 1);
+              }}
+              disabled={isRolesLoading}
+              className="cursor-pointer rounded-lg border border-stone-300 px-3 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+            >
+              {isRolesLoading ? "Đang tải..." : "Làm mới"}
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {roleList.map((role) => (
-            <RoleBadge key={role} role={role} />
-          ))}
-          <button
-            type="button"
-            onClick={() => void refreshRoles()}
-            disabled={isRolesLoading}
-            className="cursor-pointer rounded-lg border border-stone-300 px-3 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-50"
-          >
-            {isRolesLoading ? "Đang tải..." : "Làm mới quyền"}
-          </button>
+        <div className="mt-4 grid grid-cols-2 gap-4 border-t border-stone-100 pt-4 text-sm sm:grid-cols-3">
+          <div>
+            <p className="text-xs text-stone-500">Tổng số lô rượu</p>
+            <p className="mt-0.5 text-lg font-bold text-stone-900">
+              {stats ? stats.batches : "—"}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-stone-500">Tổng số chai đã đăng ký</p>
+            <p className="mt-0.5 text-lg font-bold text-stone-900">
+              {stats ? stats.bottles : "—"}
+            </p>
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <p className="text-xs text-stone-500">Hợp đồng đang kết nối</p>
+            <p className="mt-0.5 font-mono text-sm font-medium text-stone-700">
+              {formatShortAddress(deployment.address)}
+            </p>
+          </div>
         </div>
       </section>
 
       {rolesError && (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+        >
           {rolesError}
         </div>
       )}
 
       {!isRolesLoading && !rolesError && !hasAnyRole && (
         <div className="rounded-2xl border border-stone-200 bg-white p-8 text-center">
-          <h2 className="text-lg font-semibold text-stone-900">Ví này chưa được cấp quyền</h2>
+          <h2 className="text-base font-bold text-stone-900">Ví này chưa được cấp quyền</h2>
           <p className="mt-2 text-sm text-stone-600">
-            Địa chỉ <span className="font-mono">{account}</span> hiện chưa có vai trò nào trong hệ
-            thống. Hãy liên hệ quản trị viên (Admin) để được cấp quyền, hoặc sử dụng trang Tra cứu
-            công khai.
+            Địa chỉ <span className="font-mono text-stone-800">{account}</span> hiện chưa có vai trò
+            nào trong hệ thống. Hãy liên hệ quản trị viên (Admin) để được cấp quyền.
           </p>
         </div>
       )}
 
       {hasAnyRole && activeTab && (
         <section className="space-y-4">
-          <div role="tablist" className="flex flex-wrap gap-2 border-b border-stone-200 pb-3">
+          <div role="tablist" className="flex flex-wrap gap-2">
             {roleList.map((role) => {
               const isSelected = role === activeTab;
               return (
@@ -176,10 +228,10 @@ export function Dashboard() {
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => setSelectedTab(role)}
-                  className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                  className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-medium transition ${
                     isSelected
-                      ? "bg-wine-800 text-white shadow-sm"
-                      : "border border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
+                      ? "bg-wine-800 text-white"
+                      : "border border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
                   }`}
                 >
                   {ROLE_LABELS[role]}
@@ -190,7 +242,7 @@ export function Dashboard() {
 
           <div
             role="tabpanel"
-            className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"
+            className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-6"
           >
             {activeTab === "admin" ? (
               <AdminPanel

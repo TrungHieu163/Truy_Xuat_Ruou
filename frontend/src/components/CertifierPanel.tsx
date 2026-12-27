@@ -198,7 +198,7 @@ export function CertifierPanel({
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-bold text-wine-950">Quản lý chứng nhận lô rượu (FR-05)</h2>
+            <h2 className="text-lg font-bold text-wine-950">Quản lý chứng nhận lô rượu</h2>
             <p className="mt-1 text-sm text-stone-600">
               Chọn lô rượu để cấp chứng nhận mới hoặc thu hồi chứng nhận đã cấp.
             </p>

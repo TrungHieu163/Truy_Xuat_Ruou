@@ -95,6 +95,7 @@ Giảng viên chỉ đưa tên đề tài, nên stack dưới đây là **quyế
 
 ```bash
 npm ci                                  # cài đúng phiên bản theo package-lock.json
+npm run dev                             # chạy trọn gói 1 lệnh: node local -> deploy -> seed -> frontend Vite
 npm run compile                         # biên dịch contract (solc 0.8.28)
 npm test                                # chạy toàn bộ 37 test contract
 npm run test:coverage                   # chạy test + báo cáo gas + coverage

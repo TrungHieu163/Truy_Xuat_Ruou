@@ -651,7 +651,7 @@ export function ProducerPanel({
                       <summary className="cursor-pointer text-xs font-semibold text-wine-950">
                         {inTransit
                           ? "Quản lý vận chuyển (đang chờ bên nhận xác nhận)"
-                          : "Gửi lô hàng tới Nhà phân phối / Bán lẻ (FR-06)"}
+                          : "Gửi lô hàng tới Nhà phân phối / Bán lẻ"}
                       </summary>
                       {inTransit ? (
                         <div className="mt-3 space-y-2">

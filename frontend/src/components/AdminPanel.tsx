@@ -144,7 +144,7 @@ export function AdminPanel({
       {/* Phần 1: Cấp / Thu hồi vai trò (FR-01) */}
       <section className="space-y-4">
         <div>
-          <h2 className="text-lg font-bold text-wine-950">Quản lý phân quyền (FR-01)</h2>
+          <h2 className="text-lg font-bold text-wine-950">Quản lý phân quyền</h2>
           <p className="mt-1 text-sm text-stone-600">
             Cấp hoặc thu hồi vai trò cho địa chỉ ví trên hợp đồng thông minh.
           </p>
@@ -242,7 +242,7 @@ export function AdminPanel({
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-bold text-wine-950">Thu hồi lô rượu (FR-09)</h2>
+            <h2 className="text-lg font-bold text-wine-950">Thu hồi lô rượu</h2>
             <p className="mt-1 text-sm text-stone-600">
               Admin có quyền thu hồi (recall) bất kỳ lô rượu nào khi phát hiện sự cố chất lượng hoặc
               nghi vấn giả mạo. Thao tác này không thể hoàn tác.
