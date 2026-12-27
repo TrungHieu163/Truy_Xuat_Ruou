@@ -1,11 +1,21 @@
 @import "tailwindcss";
 
 @theme {
-  --color-wine-950: #3a0f18;
-  --color-wine-900: #5c1f2b;
-  --color-wine-800: #722f37;
-  --color-wine-700: #8c3b46;
-  --color-wine-100: #f6e6e8;
-  --color-cream: #faf7f2;
-  --color-cream-dark: #f0e9dd;
+  --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-wine-950: #3b0f19;
+  --color-wine-900: #5c1927;
+  --color-wine-800: #7a2335;
+  --color-wine-700: #943045;
+  --color-wine-100: #f7eaed;
+  --color-wine-50: #fcf6f7;
+
+  --color-gold-600: #8f6e2f;
+  --color-gold-500: #b28c45;
+  --color-gold-200: #eadbb9;
+  --color-gold-100: #f8f2e4;
+
+  --color-cream: #f8f7f5;
+  --color-cream-dark: #efede9;
 }

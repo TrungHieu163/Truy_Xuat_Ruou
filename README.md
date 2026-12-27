@@ -51,39 +51,28 @@ _(Tùy chọn)_ Nếu muốn cấu hình biến môi trường riêng cho fronte
 
 ## 4. Hướng dẫn chạy toàn bộ hệ thống local
 
-Mở **3 cửa sổ terminal** tại thư mục gốc dự án:
-
-### Terminal 1 — Khởi động Hardhat local node (`chainId 31337`)
+### Cách nhanh — Chạy bằng 1 lệnh duy nhất (khuyến nghị)
 
 ```bash
-npm run node
-```
-
-Giữ terminal này chạy trong suốt phiên làm việc/demo.
-
-### Terminal 2 — Triển khai contract & nạp dữ liệu demo
-
-```bash
-# Biên dịch & triển khai contract, cấp 4 vai trò demo, sinh frontend/public/deployment.json
-npm run deploy:localhost
-
-# Nạp dữ liệu demo (3 lô rượu: Bottled/Retailer, Aging, Recalled; 22 chai; idempotent)
-npm run seed:localhost
-```
-
-Sau khi chạy `seed:localhost`, bảng ánh xạ **ID chai → mã bí mật** dùng để kiểm thử/demo sẽ được xuất ra thư mục `private/` (đã nằm trong `.gitignore`, không commit).
-
-### Terminal 3 — Khởi động Frontend dApp
-
-```bash
-cd frontend
 npm run dev
 ```
 
-Mở trình duyệt tại địa chỉ Vite hiển thị (mặc định `http://localhost:5173`).
+*(Trên Windows PowerShell bị chặn `.ps1`, dùng `npm.cmd run dev`.)*
 
-- **Tra cứu công khai (không cần ví):** mở `/` hoặc `/verify/1`, `/batch/1`.
-- **Bảng điều khiển theo vai trò:** mở `/dashboard` và kết nối MetaMask.
+Lệnh này tự động chạy trọn gói theo đúng thứ tự trong **1 cửa sổ terminal**:
+1. Khởi động Hardhat local node (`http://127.0.0.1:8545`, `chainId 31337`).
+2. Triển khai contract, cấp 4 vai trò demo và sinh `frontend/public/deployment.json`.
+3. Nạp dữ liệu demo (3 lô rượu, 22 chai) và xuất bảng mã bí mật vào `private/demo-bottles.md` & `private/demo-bottles.csv`.
+4. Khởi động Frontend Vite (`http://localhost:5173`). Nhấn `Ctrl+C` để dừng cả node lẫn frontend cùng lúc.
+
+- **Tra cứu công khai (không cần ví):** mở `http://localhost:5173/`, `/verify/1`, `/batch/1`.
+- **Bảng điều khiển theo vai trò:** mở `http://localhost:5173/dashboard` và kết nối MetaMask.
+
+### Cách thủ công — Tách 3 terminal (khi cần xem riêng log từng tiến trình)
+
+- **Terminal 1:** `npm run node`
+- **Terminal 2:** `npm run deploy:localhost` rồi `npm run seed:localhost`
+- **Terminal 3:** `cd frontend && npm run dev`
 
 ---
 

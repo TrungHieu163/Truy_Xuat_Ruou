@@ -319,7 +319,7 @@ export function LogisticsPanel({
       {role === "retailer" && (
         <section className="space-y-4 rounded-xl border border-wine-100 bg-cream/50 p-4 sm:p-5">
           <div>
-            <h3 className="text-base font-bold text-wine-950">Đánh dấu chai đã bán (FR-08)</h3>
+            <h3 className="text-base font-bold text-wine-950">Đánh dấu chai đã bán</h3>
             <p className="mt-0.5 text-xs text-stone-600">
               Nhập ID chai hoặc quét QR trên chai thuộc lô bạn đang giữ để ghi nhận đã bán tới người tiêu dùng.
             </p>
@@ -635,7 +635,7 @@ export function LogisticsPanel({
                       {/* Form FR-07: Ghi điều kiện bảo quản */}
                       <div className="space-y-3 rounded-lg border border-stone-200 bg-stone-50/70 p-3.5">
                         <h5 className="text-sm font-bold text-wine-950">
-                          Ghi điều kiện bảo quản (FR-07)
+                          Ghi điều kiện bảo quản
                         </h5>
 
                         <div className="grid grid-cols-2 gap-2.5">
@@ -762,7 +762,7 @@ export function LogisticsPanel({
                       {/* Form FR-06: Gửi tiếp hoặc Hủy gửi */}
                       <div className="space-y-3 rounded-lg border border-stone-200 bg-stone-50/70 p-3.5">
                         <h5 className="text-sm font-bold text-wine-950">
-                          Chuyển giao lô hàng (FR-06)
+                          Chuyển giao lô hàng
                         </h5>
 
                         {batch.stage !== 3 ? (
